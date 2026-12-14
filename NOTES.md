@@ -53,7 +53,12 @@ Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, 
 - CI job `hello-pkg` in `ps4.yml` builds `IV0000-BTSC00099_00-HELLOWORLD000000.pkg` (artifact `butterscotch-ps4-hello`, ~6 MB).
 - CI gotcha: `PkgTool.Core` (old .NET) aborts with "No usable version of libssl" on Ubuntu 24.04. Fixed by
   installing `libssl1.1` from `focal-security`.
-- Not yet tested on the PS4. Done-check: the .pkg installs via GoldHEN, the colour changes with the pad, and log.txt can be pulled over FTP.
+- **PS4 test 1 (v1.00):** installs via GoldHEN Package Installer, launches, and fills the screen at 1920x1080 (SDL2
+  window surface works). `/data/butterscotch/log.txt` was written and pulled over GoldHEN FTP (port 2121).
+  The log said "1 joystick(s)", but pressing buttons did nothing: the OpenOrbis SDL2 port sends **no
+  `SDL_JOYDEVICEADDED` for an already-connected pad**, and the app only opened pads on that event.
+  v1.01 opens joystick 0 at startup. **Phase 3 must do the same.** Check that Butterscotch's SDL2 backend doesn't rely on the event.
+- Done-check: the .pkg installs via GoldHEN, the colour changes with the pad, and log.txt can be pulled over FTP.
 
 ## 2026-12-13: Phase 1 (started)
 
