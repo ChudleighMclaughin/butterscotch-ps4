@@ -8,7 +8,7 @@ Running log for the DELTARUNE PS4 port (GoldHEN homebrew). Newest entries at the
 |---|---|
 | 0 Repo + data | Done (2026-12-13) |
 | 1 Run on PC | Done (2026-12-13): both games playable on Linux; Castle Town not reached |
-| 2 PS4 hello world | Not started |
+| 2 PS4 hello world | In progress: .pkg builds in CI, untested on PS4 |
 | 3 PS4 platform layer | Not started |
 | 4 Chapter 1 playable | Not started |
 | 5 All chapters | Not started |
@@ -42,6 +42,18 @@ Supported games: **DELTARUNE** and **UNDERTALE** (Steam PC versions).
 
 Plan changes from the handoff doc: paths move from `/data/deltarune/` to `/data/butterscotch/<game>/`.
 Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, and Phase 6's setup screen lists both folders.
+
+## 2026-12-13: Phase 2 (in progress)
+
+- OpenOrbis PS4 Toolchain **v0.5.4** (2026-01, `toolchain-llvm-18.tar.gz`) installed in CI only. It ships **SDL2 and
+  SDL2_image** (`-lSDL2`) and its own `libc.prx`, `libSceFios2.prx` and `right.sprx` (in `samples/*/`), so a .pkg
+  needs no files taken from a console.
+- `ps4/hello/` is a test app: an SDL2 1920x1080 window surface that changes colour on each pad button. It logs every
+  button/hat/axis event to `/data/butterscotch/log.txt` and to stdout (klog). Title ID `BTSC00099`.
+- CI job `hello-pkg` in `ps4.yml` builds `IV0000-BTSC00099_00-HELLOWORLD000000.pkg` (artifact `butterscotch-ps4-hello`, ~6 MB).
+- CI gotcha: `PkgTool.Core` (old .NET) aborts with "No usable version of libssl" on Ubuntu 24.04. Fixed by
+  installing `libssl1.1` from `focal-security`.
+- Not yet tested on the PS4. Done-check: the .pkg installs via GoldHEN, the colour changes with the pad, and log.txt can be pulled over FTP.
 
 ## 2026-12-13: Phase 1 (started)
 
@@ -113,4 +125,3 @@ Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, 
 
 ## Open problems
 
-- OpenOrbis toolchain is not installed. Plan: install it in CI (Linux) for Phase 2.
