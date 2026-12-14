@@ -114,17 +114,25 @@ static int32_t pad = -1;
 
 static void initPad(void) {
     int32_t user = -1;
-    int32_t userService = sceUserServiceInitialize(NULL);
-    sceUserServiceGetInitialUser(&user);
-    int32_t padInit = scePadInit();
+    logInfo("PS4: user service 0x%08X\n", (uint32_t) sceUserServiceInitialize(NULL));
+    logInfo("PS4: initial user 0x%08X (%d)\n", (uint32_t) sceUserServiceGetInitialUser(&user), user);
+    logInfo("PS4: scePadInit 0x%08X\n", (uint32_t) scePadInit());
     pad = scePadOpen(user, 0, 0, NULL);
-    logInfo("PS4: user service 0x%08X, user %d, scePadInit 0x%08X, pad handle 0x%08X\n", (uint32_t) userService, user,
-            (uint32_t) padInit, (uint32_t) pad);
+    logInfo("PS4: pad handle 0x%08X\n", (uint32_t) pad);
 }
 
 bool platformInit(MAYBE_UNUSED int32_t reqW, MAYBE_UNUSED int32_t reqH, MAYBE_UNUSED const char* title,
                   MAYBE_UNUSED bool headless, MAYBE_UNUSED bool fullscreen) {
     logInfo("PS4: platformInit\n");
+    // With Piglet's fself rights these system libraries are not loaded for us (Ship of Harkinian's PS4 port does
+    // the same), and calling into one that isn't loaded hangs.
+    static const char* const systemModules[] = {"libSceSysCore", "libSceMbus", "libSceIpmi", "libSceSystemService",
+                                                "libSceUserService", "libSceAudioOut", "libScePad"};
+    for (size_t i = 0; i < sizeof(systemModules) / sizeof(systemModules[0]); i++) {
+        char path[128];
+        snprintf(path, sizeof(path), "/%s/common/lib/%s.sprx", sceKernelGetFsSandboxRandomWord(), systemModules[i]);
+        loadModule(path);
+    }
     initPad();
     logInfo("PS4: loading Piglet\n");
     if (!initGraphics()) {
