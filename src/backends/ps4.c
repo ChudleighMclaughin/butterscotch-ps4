@@ -22,6 +22,7 @@ static Runner* g_runner;
 static int32_t pigletModule = -1;
 static EGLDisplay display = EGL_NO_DISPLAY;
 static EGLSurface surface = EGL_NO_SURFACE;
+static void initGpuTimer(void);
 
 static int32_t loadModule(const char* path) {
     int32_t handle = (int32_t) sceKernelLoadStartModule(path, 0, NULL, 0, NULL, NULL);
@@ -108,6 +109,7 @@ static bool initGraphics(void) {
     }
     logInfo("PS4: EGL %d.%d, %s\n", major, minor, (const char*) glGetString(GL_VERSION));
     logInfo("PS4: GL extensions: %s\n", (const char*) glGetString(GL_EXTENSIONS));
+    initGpuTimer();
     return true;
 }
 
@@ -171,25 +173,78 @@ void platformGetMousePos(double* xPos, double* yPos) {
     *yPos = 0.0;
 }
 
+// ===[ Performance line, once a second in log.txt ]===
+// fps below room speed = the game is too slow. Then: cpu = game logic + draw calls per frame, gpu = GPU time per frame
+// (timer queries), swap = time blocked handing the frame to the display, idle = time left over for sleeping.
+static uint64_t sleptNanos;
+static PFNGLBEGINQUERYEXTPROC beginQuery;
+static PFNGLENDQUERYEXTPROC endQuery;
+static PFNGLGETQUERYOBJECTUIVEXTPROC getQueryUint;
+static PFNGLGETQUERYOBJECTUI64VEXTPROC getQueryUint64;
+static GLuint gpuQueries[4]; // a few frames in flight, so reading a result never stalls
+static uint32_t gpuFrame;
+static uint64_t gpuNanos;
+static int32_t gpuFrames;
+
+static void initGpuTimer(void) {
+    PFNGLGENQUERIESEXTPROC genQueries = (PFNGLGENQUERIESEXTPROC) platformGetProcAddress("glGenQueriesEXT");
+    beginQuery = (PFNGLBEGINQUERYEXTPROC) platformGetProcAddress("glBeginQueryEXT");
+    endQuery = (PFNGLENDQUERYEXTPROC) platformGetProcAddress("glEndQueryEXT");
+    getQueryUint = (PFNGLGETQUERYOBJECTUIVEXTPROC) platformGetProcAddress("glGetQueryObjectuivEXT");
+    getQueryUint64 = (PFNGLGETQUERYOBJECTUI64VEXTPROC) platformGetProcAddress("glGetQueryObjectui64vEXT");
+    if (!genQueries || !beginQuery || !endQuery || !getQueryUint || !getQueryUint64) {
+        logWarn("PS4: no GPU timer queries, gpu time won't be logged\n");
+        beginQuery = NULL;
+        return;
+    }
+    genQueries(4, gpuQueries);
+}
+
+static void timeGpuFrame(void) {
+    if (!beginQuery) return;
+    if (gpuFrame) endQuery(GL_TIME_ELAPSED_EXT);
+    gpuFrame++;
+    GLuint* query = &gpuQueries[gpuFrame % 4]; // the oldest one; it was ended 3 frames ago
+    if (gpuFrame > 4) {
+        GLuint ready = 0;
+        getQueryUint(*query, GL_QUERY_RESULT_AVAILABLE_EXT, &ready);
+        GLuint64 elapsed = 0;
+        if (ready) getQueryUint64(*query, GL_QUERY_RESULT_EXT, &elapsed);
+        if (ready) gpuNanos += elapsed, gpuFrames++;
+    }
+    beginQuery(GL_TIME_ELAPSED_EXT, *query);
+}
+
 void platformSwapBuffers(void) {
-    // Once a second: low fps means the game itself is slow; long swaps mean frames queue up behind the display.
-    static uint64_t windowStart, lastSwapEnd, slowestFrame, swapTotal;
+    static uint64_t windowStart, lastSwapEnd, slowestFrame, swapNanos, lowestFreeMemory = UINT64_MAX;
     static int32_t frames;
     uint64_t swapStart = nowNanos();
     eglSwapBuffers(display, surface);
     uint64_t swapEnd = nowNanos();
+    timeGpuFrame();
     if (lastSwapEnd && swapEnd - lastSwapEnd > slowestFrame) slowestFrame = swapEnd - lastSwapEnd;
-    swapTotal += swapEnd - swapStart;
+    swapNanos += swapEnd - swapStart;
     lastSwapEnd = swapEnd;
     frames++;
     if (!windowStart) windowStart = swapEnd;
-    if (swapEnd - windowStart >= 1000000000) {
-        logInfo("PS4: %d fps (room speed %.0f), slowest frame %.1f ms, swap %.1f ms avg\n", frames,
-                Runner_getEffectiveGameSpeed(g_runner), slowestFrame / 1e6, swapTotal / 1e6 / frames);
-        windowStart = swapEnd;
-        slowestFrame = swapTotal = 0;
-        frames = 0;
-    }
+    uint64_t window = swapEnd - windowStart;
+    if (window < 1000000000) return;
+
+    size_t freeMemory = 0;
+    // OpenOrbis declares the argument as size_t; the kernel takes a size_t* to write into.
+    sceKernelAvailableFlexibleMemorySize((size_t) &freeMemory);
+    if (freeMemory < lowestFreeMemory) lowestFreeMemory = freeMemory;
+    double cpu = (double) (window - sleptNanos - swapNanos) / 1e6 / frames;
+    char gpu[24] = "n/a";
+    if (gpuFrames) snprintf(gpu, sizeof(gpu), "%.1f ms/frame", gpuNanos / 1e6 / gpuFrames);
+    logInfo("PS4: %d fps (room speed %.0f) | cpu %.1f ms/frame | gpu %s | swap %.1f ms | idle %.0f%% | slowest frame "
+            "%.1f ms | free memory %zu MB (lowest %zu MB)\n",
+            frames, Runner_getEffectiveGameSpeed(g_runner), cpu,
+            gpu, swapNanos / 1e6 / frames, 100.0 * sleptNanos / window,
+            slowestFrame / 1e6, freeMemory >> 20, (size_t) (lowestFreeMemory >> 20));
+    windowStart = swapEnd;
+    slowestFrame = swapNanos = sleptNanos = gpuNanos = 0;
+    frames = gpuFrames = 0;
 }
 
 void* platformGetProcAddress(const char* name) {
@@ -232,7 +287,9 @@ bool platformHandleEvents(void) {
 }
 
 void platformSleepUntil(uint64_t time) {
+    uint64_t start = nowNanos();
     int64_t remaining = (int64_t) (time - nowNanos());
     if (remaining > 2000000) sceKernelUsleep((uint32_t) ((remaining - 1000000) / 1000));
     while (nowNanos() < time) YIELD();
+    sleptNanos += nowNanos() - start;
 }
