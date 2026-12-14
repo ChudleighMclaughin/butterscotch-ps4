@@ -7,7 +7,7 @@ Running log for the DELTARUNE PS4 port (GoldHEN homebrew). Newest entries at the
 | Phase | State |
 |---|---|
 | 0 Repo + data | Done (2026-12-13) |
-| 1 Run on PC | Not started |
+| 1 Run on PC | In progress: all games boot; needs a manual playtest |
 | 2 PS4 hello world | Not started |
 | 3 PS4 platform layer | Not started |
 | 4 Chapter 1 playable | Not started |
@@ -43,6 +43,40 @@ Supported games: **DELTARUNE** and **UNDERTALE** (Steam PC versions).
 Plan changes from the handoff doc: paths move from `/data/deltarune/` to `/data/butterscotch/<game>/`.
 Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, and Phase 6's setup screen lists both folders.
 
+## 2026-12-13: Phase 1 (started)
+
+- Game files: `F:\DELTARUNE\DELTARUNE` and `F:\Undertale\Undertale` (outside the repo, never committed).
+- data.win check (GEN8 header + chunk list). Every file is **bytecode, not YYC/GMRT**, so Butterscotch can run them:
+
+  | File | WAD | GEN8 version | Size |
+  |---|---|---|---|
+  | UNDERTALE `data.win` | 16 | 1.0.0.1539 (GMS1) | 63 MB |
+  | DELTARUNE chapter select `data.win` | 17 | 2.0.0.0 (GMS2; real version is newer, GEN8 always says 2.0) | 3 MB |
+  | DELTARUNE `chapter1..5_windows/data.win` | 17 | 2.0.0.0 | 13 / 67 / 126 / 132 / 165 MB |
+
+  All 31 chunk types in these files (incl. FEDS, ACRV, SEQN, TAGS, EMBI, TGIN, FEAT) are handled in `src/data_win.c`.
+  Upstream `src/vm_builtins.c` already has DELTARUNE fixes for Chapters 2–5.
+- Memory note for Phase 4/5: Chapters 3–5 are 126–165 MB each. That should fit in PS4 memory,
+  but it isn't checked for homebrew apps yet, so texture pages should still load on demand.
+- **MSVC can't build Butterscotch** (needs POSIX `strings.h` and GCC/Clang flags). VT-x is now on, so PC
+  testing uses the Linux SDL2 build in WSL Ubuntu 26.04 (WSLg shows the window). Packages needed:
+  `pkg-config libsdl2-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev`.
+- **Linux build works** (WSL, `cmake -DBACKEND=sdl2`, built in `~/bs-build` rather than on `/mnt/f`, which is slow).
+- **Smoke test** (unchanged runner, 900 frames each, `--screenshot-at-frame`, saves in `~/bs-saves/<game>`): no crashes.
+  - UNDERTALE: intro story renders ("MT." mountain scene). 10 unknown functions, mostly Steam and texture
+    prefetch (`steam_file_*`, `sprite_prefetch`, `draw_getpixel`, `sprite_replace`, `get_string_async`).
+  - DELTARUNE chapter select (v23, GEN8 says GM 2022.9): "start from Chapter 1?" menu renders. 18 unknown,
+    all console-only (`switch_*`, `ps4_touchpad_mouse_enable`) or `os_get_info`/`os_get_config`/`window_enable_borderless_fullscreen`.
+  - DELTARUNE Chapter 1 (launched directly): opening ("ARE YOU THERE... TRULY") renders. 25 unknown, the same
+    console ones plus `psn_*` trophies and `texture_prefetch`/`texture_is_ready`.
+  - `FEAT` chunk logged as "Unknown chunk", which is harmless so far.
+  - **Open:** Chapter 1 launched directly looks for `chapter1_windows/mus/AUDIO_DRONE.ogg`, but the Steam layout keeps
+    music in the shared `DELTARUNE/mus/`. Check whether launching through chapter select (`game_change`) finds it.
+  - `gamecontrollerdb.txt` isn't found next to the binary, so SDL's default mappings are used (it's in `vendor/`).
+- Phase 1 done-check (play Castle Town) still needs a human at the keyboard.
+- On Windows, a PATH entry with parentheses breaks `vcvars64.bat` ("... was unexpected at this time").
+  Run it with a minimal PATH if MSVC is ever needed.
+
 ## 2026-12-13: Phase 0
 
 - Forked ButterscotchRunner/Butterscotch (AGPL-3.0) as `butterscotch-ps4`. Upstream base: `9aa62ca`.
@@ -69,5 +103,4 @@ Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, 
 
 ## Open problems
 
-- Deltarune's and Undertale's Steam folders haven't been found on this PC yet (they're not in the default Steam paths).
 - OpenOrbis toolchain is not installed. Plan: install it in CI (Linux) for Phase 2.
