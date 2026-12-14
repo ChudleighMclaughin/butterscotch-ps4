@@ -1,0 +1,14 @@
+name: PS4 port
+
+# This PC can't run WSL2 (virtualization is off), so Linux builds happen here.
+on:
+  push:
+    branches: ['ps4/**']
+  workflow_dispatch:
+
+jobs:
+  # Phase 0 check: unchanged upstream runner builds on Linux (quick matrix).
+  Unix:
+    uses: ./.github/workflows/build-desktop.yml
+    with:
+      full_matrix: false
