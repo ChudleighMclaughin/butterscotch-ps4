@@ -1,9 +1,10 @@
-// PS4 backend: video through Piglet (Sony's OpenGL ES 2.0) and EGL, SDL2 only for the DualShock 4.
-// OpenOrbis' SDL2 has no GL support, so the context is made by hand as in OpenOrbis' piglet sample.
+// PS4 backend: video through Piglet (Sony's OpenGL ES 2.0) and EGL, the DualShock 4 through scePad.
+// No SDL here: OpenOrbis' SDL2 has no GL support, and its SDL_Init hung on the console (Phase 3 notes).
 #include <stdbool.h>
 #include <orbis/libkernel.h>
 #include <orbis/Pigletv2VSH.h>
-#include <SDL2/SDL.h>
+#include <orbis/Pad.h>
+#include <orbis/UserService.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -109,13 +110,22 @@ static bool initGraphics(void) {
     return true;
 }
 
+static int32_t pad = -1;
+
+static void initPad(void) {
+    int32_t user = -1;
+    int32_t userService = sceUserServiceInitialize(NULL);
+    sceUserServiceGetInitialUser(&user);
+    int32_t padInit = scePadInit();
+    pad = scePadOpen(user, 0, 0, NULL);
+    logInfo("PS4: user service 0x%08X, user %d, scePadInit 0x%08X, pad handle 0x%08X\n", (uint32_t) userService, user,
+            (uint32_t) padInit, (uint32_t) pad);
+}
+
 bool platformInit(MAYBE_UNUSED int32_t reqW, MAYBE_UNUSED int32_t reqH, MAYBE_UNUSED const char* title,
                   MAYBE_UNUSED bool headless, MAYBE_UNUSED bool fullscreen) {
     logInfo("PS4: platformInit\n");
-    if (SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_TIMER) != 0) logError("PS4: SDL_Init failed: %s\n", SDL_GetError());
-    // OpenOrbis' SDL2 sends no SDL_JOYDEVICEADDED for a pad that is already connected, so open it now.
-    logInfo("PS4: %d pad(s)\n", SDL_NumJoysticks());
-    if (SDL_NumJoysticks() > 0) SDL_JoystickOpen(0);
+    initPad();
     logInfo("PS4: loading Piglet\n");
     if (!initGraphics()) {
         logError("PS4: could not create the OpenGL ES context\n");
@@ -124,9 +134,7 @@ bool platformInit(MAYBE_UNUSED int32_t reqW, MAYBE_UNUSED int32_t reqH, MAYBE_UN
     return true;
 }
 
-void platformExit(void) {
-    SDL_Quit();
-}
+void platformExit(void) {}
 
 void platformInitFunctions(Runner* runner) {
     g_runner = runner;
@@ -165,41 +173,40 @@ void* platformGetProcAddress(const char* name) {
     return (void*) eglGetProcAddress(name);
 }
 
-// SDL-PS4 joystick buttons (map in NOTES.md) -> the keys DELTARUNE and UNDERTALE read on PC.
-static const int32_t buttonKeys[] = {
-    [0] = 'Z', [1] = 'X', [3] = 'C', [9] = 'C', // Cross, Circle, Triangle, Options
-    [13] = VK_UP, [14] = VK_DOWN, [15] = VK_LEFT, [16] = VK_RIGHT,
+// DualShock 4 -> the keys DELTARUNE and UNDERTALE read on PC. The left stick counts as the d-pad.
+static const struct { int32_t key; uint32_t buttons; } padKeys[] = {
+    {'Z', ORBIS_PAD_BUTTON_CROSS},
+    {'X', ORBIS_PAD_BUTTON_CIRCLE},
+    {'C', ORBIS_PAD_BUTTON_TRIANGLE | ORBIS_PAD_BUTTON_OPTIONS},
+    {VK_UP, ORBIS_PAD_BUTTON_UP},
+    {VK_DOWN, ORBIS_PAD_BUTTON_DOWN},
+    {VK_LEFT, ORBIS_PAD_BUTTON_LEFT},
+    {VK_RIGHT, ORBIS_PAD_BUTTON_RIGHT},
 };
 
-static void stickToKeys(int8_t* dir, int32_t value, int32_t negativeKey, int32_t positiveKey) {
-    int8_t newDir = value < -16000 ? -1 : value > 16000 ? 1 : 0;
-    if (newDir == *dir) return;
-    if (*dir) RunnerKeyboard_onKeyUp(g_runner->keyboard, *dir < 0 ? negativeKey : positiveKey);
-    if (newDir) RunnerKeyboard_onKeyDown(g_runner->keyboard, newDir < 0 ? negativeKey : positiveKey);
-    *dir = newDir;
-}
-
 bool platformHandleEvents(void) {
-    // shortcut: the stick and the d-pad share arrow keys, so releasing one while holding the other drops the key.
-    static int8_t stickX, stickY;
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-        if ((e.type == SDL_JOYBUTTONDOWN || e.type == SDL_JOYBUTTONUP) &&
-            e.jbutton.button < sizeof(buttonKeys) / sizeof(buttonKeys[0]) && buttonKeys[e.jbutton.button]) {
-            int32_t key = buttonKeys[e.jbutton.button];
-            if (e.type == SDL_JOYBUTTONDOWN) RunnerKeyboard_onKeyDown(g_runner->keyboard, key);
-            else RunnerKeyboard_onKeyUp(g_runner->keyboard, key);
-        } else if (e.type == SDL_JOYAXISMOTION && e.jaxis.axis == 0) {
-            stickToKeys(&stickX, e.jaxis.value, VK_LEFT, VK_RIGHT);
-        } else if (e.type == SDL_JOYAXISMOTION && e.jaxis.axis == 1) {
-            stickToKeys(&stickY, e.jaxis.value, VK_UP, VK_DOWN);
-        }
+    static bool keyHeld[sizeof(padKeys) / sizeof(padKeys[0])];
+    OrbisPadData data;
+    if (pad < 0 || scePadReadState(pad, &data) != 0) return false;
+
+    uint32_t buttons = data.buttons;
+    if (data.leftStick.x < 64) buttons |= ORBIS_PAD_BUTTON_LEFT;
+    if (data.leftStick.x > 192) buttons |= ORBIS_PAD_BUTTON_RIGHT;
+    if (data.leftStick.y < 64) buttons |= ORBIS_PAD_BUTTON_UP;
+    if (data.leftStick.y > 192) buttons |= ORBIS_PAD_BUTTON_DOWN;
+
+    for (size_t i = 0; i < sizeof(padKeys) / sizeof(padKeys[0]); i++) {
+        bool held = (buttons & padKeys[i].buttons) != 0;
+        if (held == keyHeld[i]) continue;
+        if (held) RunnerKeyboard_onKeyDown(g_runner->keyboard, padKeys[i].key);
+        else RunnerKeyboard_onKeyUp(g_runner->keyboard, padKeys[i].key);
+        keyHeld[i] = held;
     }
     return false;
 }
 
 void platformSleepUntil(uint64_t time) {
     int64_t remaining = (int64_t) (time - nowNanos());
-    if (remaining > 2000000) SDL_Delay((uint32_t) ((remaining - 1000000) / 1000000));
+    if (remaining > 2000000) sceKernelUsleep((uint32_t) ((remaining - 1000000) / 1000));
     while (nowNanos() < time) YIELD();
 }
