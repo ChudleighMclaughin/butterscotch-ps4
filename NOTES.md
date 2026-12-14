@@ -7,7 +7,7 @@ Running log for the DELTARUNE PS4 port (GoldHEN homebrew). Newest entries at the
 | Phase | State |
 |---|---|
 | 0 Repo + data | Done (2026-12-13) |
-| 1 Run on PC | In progress: all games boot; needs a manual playtest |
+| 1 Run on PC | Done (2026-12-13): both games playable on Linux; Castle Town not reached |
 | 2 PS4 hello world | Not started |
 | 3 PS4 platform layer | Not started |
 | 4 Chapter 1 playable | Not started |
@@ -70,8 +70,9 @@ Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, 
   - DELTARUNE Chapter 1 (launched directly): opening ("ARE YOU THERE... TRULY") renders. 25 unknown, the same
     console ones plus `psn_*` trophies and `texture_prefetch`/`texture_is_ready`.
   - `FEAT` chunk logged as "Unknown chunk", which is harmless so far.
-  - **Open:** Chapter 1 launched directly looks for `chapter1_windows/mus/AUDIO_DRONE.ogg`, but the Steam layout keeps
-    music in the shared `DELTARUNE/mus/`. Check whether launching through chapter select (`game_change`) finds it.
+  - Chapter 1 launched *directly* looks for `chapter1_windows/mus/AUDIO_DRONE.ogg` and finds nothing. Launched through
+    chapter select (`game_change`, the normal path), it loads `chapter1_windows/../mus/...` correctly.
+    So the PS4 picker must always start DELTARUNE's top-level `data.win`, never a chapter's.
   - `gamecontrollerdb.txt` isn't found next to the binary, so SDL's default mappings are used (it's in `vendor/`).
 - **Fixed: Z/Enter taps ignored under WSLg** (arrows worked, holding Z worked). WSLg delivers a quick tap's
   key-down and key-up in the same frame, so games that poll `keyboard_check` never saw the key held.
@@ -79,7 +80,10 @@ Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, 
   `SDLK_KP_ENTER` to `vk_enter`. Kept in the SDL2 backend, not `runner_keyboard.c`, so upstream's
   input-replay tests are untouched. The PS4 input layer must do the same if the pad reports taps the same way.
   Confirmed by playtest: taps work in both games.
-- Phase 1 done-check (play Castle Town) still needs a human at the keyboard.
+- **Playtest (keyboard, WSLg):** chapter select -> Yes -> Chapter 1 loaded via `game_change` (~75 MB parsed,
+  9 texture pages). The intro played with music up to vessel creation, then the user stopped. Castle Town was
+  not reached; the user accepted Phase 1 as done. Revisit if later chapters or rooms break in Phase 4.
+- Undertale also accepts input and plays its intro.
 - On Windows, a PATH entry with parentheses breaks `vcvars64.bat` ("... was unexpected at this time").
   Run it with a minimal PATH if MSVC is ever needed.
 
