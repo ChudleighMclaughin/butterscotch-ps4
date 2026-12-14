@@ -14,6 +14,35 @@ Running log for the DELTARUNE PS4 port (GoldHEN homebrew). Newest entries at the
 | 5 All chapters | Not started |
 | 6 Polish + package | Not started |
 
+## Design: one app, game folders (decided 2026-12-13)
+
+The .pkg is a game-agnostic launcher, like the Orange Box SP homebrew: it contains only the runner.
+The player copies each game's Steam folder to the PS4, picks a game from a menu, and plays.
+Supported games: **DELTARUNE** and **UNDERTALE** (Steam PC versions).
+
+```
+/data/butterscotch/
+  deltarune/        whole Steam DELTARUNE folder (data.win = chapter select, chapterN_windows/data.win, audio)
+  undertale/        whole Steam UNDERTALE folder (data.win, mus_*.ogg)
+  saves/deltarune/  save files, one folder per game so they never collide
+  saves/undertale/
+  log.txt
+```
+
+- **Picker:** at launch, `src/ps4/main.c` scans `/data/butterscotch/*/data.win` (later also `/mnt/usb0/butterscotch/`).
+  It shows a pad-driven list; one game found means it launches straight away, and none found shows the
+  "copy your files here" screen (Phase 6). Then it sets `args.dataWinPath` and `args.saveFolder` and calls
+  `loop()`, the same way the Vita/Switch ports do.
+- **Switching games:** when `loop()` returns (the game quits), `main` shows the picker again instead of exiting.
+- **Deltarune chapters** use GameMaker's `game_change`, which the shared `src/loop.c` already supports.
+  The picker only ever launches Deltarune's top-level chapter-select `data.win`.
+- The scan is generic, so any folder with a `data.win` will appear, but only DELTARUNE and UNDERTALE are tested.
+- The picker is drawn with Butterscotch's own renderer and default font (`src/default_font`), not a new UI library.
+- The app title is "Butterscotch" (no DELTARUNE/UNDERTALE names or art), so it doesn't pose as an official port.
+
+Plan changes from the handoff doc: paths move from `/data/deltarune/` to `/data/butterscotch/<game>/`.
+Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, and Phase 6's setup screen lists both folders.
+
 ## 2026-12-13: Phase 0
 
 - Forked ButterscotchRunner/Butterscotch (AGPL-3.0) as `butterscotch-ps4`. Upstream base: `9aa62ca`.
@@ -40,5 +69,5 @@ Running log for the DELTARUNE PS4 port (GoldHEN homebrew). Newest entries at the
 
 ## Open problems
 
-- Deltarune's Steam folder hasn't been found on this PC yet (it's not in the default Steam paths).
+- Deltarune's and Undertale's Steam folders haven't been found on this PC yet (they're not in the default Steam paths).
 - OpenOrbis toolchain is not installed. Plan: install it in CI (Linux) for Phase 2.
