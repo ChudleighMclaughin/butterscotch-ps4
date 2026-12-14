@@ -1,6 +1,6 @@
 # Phase 2 test .pkg. Needs OO_PS4_TOOLCHAIN, clang and ld.lld (Linux). Adapted from OpenOrbis samples/SDL2.
 TITLE      := Butterscotch Hello
-VERSION    := 1.00
+VERSION    := 1.01
 TITLE_ID   := BTSC00099
 CONTENT_ID := IV0000-BTSC00099_00-HELLOWORLD000000
 

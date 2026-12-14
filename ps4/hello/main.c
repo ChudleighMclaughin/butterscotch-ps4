@@ -34,7 +34,10 @@ int main(void) {
     }
     LOG("window %dx%d, %d joystick(s)", surface->w, surface->h, SDL_NumJoysticks());
 
-    SDL_Joystick* pad = NULL;
+    // The OpenOrbis SDL2 port sends no SDL_JOYDEVICEADDED for a pad that is already connected, so open it now.
+    SDL_Joystick* pad = SDL_NumJoysticks() > 0 ? SDL_JoystickOpen(0) : NULL;
+    if (pad) LOG("pad: %s, %d buttons, %d axes, %d hats", SDL_JoystickName(pad),
+                 SDL_JoystickNumButtons(pad), SDL_JoystickNumAxes(pad), SDL_JoystickNumHats(pad));
     const Uint8 colours[][3] = {{32, 96, 192}, {192, 128, 32}, {32, 160, 64}, {160, 32, 64}};
     int colour = 0;
     int axisPushed[16] = {0};
