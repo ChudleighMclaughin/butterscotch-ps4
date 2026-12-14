@@ -114,6 +114,24 @@ static bool initGraphics(void) {
     return true;
 }
 
+static int32_t audioOutModule = -1;
+
+// OpenOrbis' SDL audio driver plays each block with sceAudioOutOutput(port, block), then calls
+// sceAudioOutOutput(port, NULL) to wait until that block has finished, so the port sits empty while the next block
+// is mixed: choppy, crackly sound. sceAudioOutOutput(port, block) already waits for the previous block, so
+// defining it here (SDL links to ours) and skipping the NULL waits keeps one block queued. Nothing else calls it.
+int32_t sceAudioOutOutput(int32_t port, const void* block) {
+    static int32_t (*realOutput)(int32_t, const void*);
+    if (!block) return 0;
+    if (!realOutput && sceKernelDlsym(audioOutModule, "sceAudioOutOutput", (void**) &realOutput) != 0) {
+        static bool logged;
+        if (!logged) logError("PS4: sceAudioOutOutput not found, no sound\n");
+        logged = true;
+        return -1;
+    }
+    return realOutput(port, block);
+}
+
 static int32_t pad = -1;
 
 static void initPad(void) {
@@ -135,7 +153,8 @@ bool platformInit(MAYBE_UNUSED int32_t reqW, MAYBE_UNUSED int32_t reqH, MAYBE_UN
     for (size_t i = 0; i < sizeof(systemModules) / sizeof(systemModules[0]); i++) {
         char path[128];
         snprintf(path, sizeof(path), "/%s/common/lib/%s.sprx", sceKernelGetFsSandboxRandomWord(), systemModules[i]);
-        loadModule(path);
+        int32_t handle = loadModule(path);
+        if (strcmp(systemModules[i], "libSceAudioOut") == 0) audioOutModule = handle;
     }
     initPad();
     // mojoAL starts and stops SDL audio for every data.win; on the PS4 a second start of the audio driver hangs
