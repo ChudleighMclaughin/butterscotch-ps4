@@ -6,7 +6,7 @@ Running log for the DELTARUNE PS4 port (GoldHEN homebrew). Newest entries at the
 
 | Phase | State |
 |---|---|
-| 0 Repo + data | In progress: waiting on the first CI build |
+| 0 Repo + data | Done (2026-12-13) |
 | 1 Run on PC | Not started |
 | 2 PS4 hello world | Not started |
 | 3 PS4 platform layer | Not started |
@@ -24,6 +24,8 @@ Running log for the DELTARUNE PS4 port (GoldHEN homebrew). Newest entries at the
   firmware (`HCS_E_HYPERV_NOT_INSTALLED`). Linux builds run on GitHub Actions instead:
   `.github/workflows/ps4.yml` runs on every push to `ps4/**` and reuses upstream's
   `build-desktop.yml` (quick matrix: Linux/FreeBSD/OpenBSD/NetBSD, amd64 + i486).
+  **Done-check passed:** first run (https://github.com/ChudleighMclaughin/butterscotch-ps4/actions/runs/49192603525)
+  built all 8 SDL2 jobs, Linux amd64/i486 included, with no code changes.
   Turning on virtualization (BIOS: Intel VT-x) would make local WSL builds possible.
 - Visual Studio 2022 Build Tools (MSVC) are installed, so a native Windows build is a possible local
   fallback for Phase 1 testing.
