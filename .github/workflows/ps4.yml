@@ -12,3 +12,26 @@ jobs:
     uses: ./.github/workflows/build-desktop.yml
     with:
       full_matrix: false
+
+  # Phase 2: PS4 test .pkg (SDL2 window, pad input, /data log) built with OpenOrbis.
+  hello-pkg:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install OpenOrbis toolchain
+        run: |
+          sudo apt-get update && sudo apt-get install -y lld
+          mkdir -p "$HOME/oo"
+          curl -fsSL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz | tar xz -C "$HOME/oo"
+          OO="$(dirname "$(find "$HOME/oo" -name link.x | head -1)")"
+          echo "OO_PS4_TOOLCHAIN=$OO" >> "$GITHUB_ENV"
+          echo "toolchain: $OO"
+          find "$OO" \( -name 'libc.prx' -o -name 'right.sprx' -o -name 'libSDL2*' \) | head
+          clang --version | head -1
+      - name: Build .pkg
+        run: make -C ps4/hello
+      - uses: actions/upload-artifact@v7
+        with:
+          name: butterscotch-ps4-hello
+          path: ps4/hello/*.pkg
+          if-no-files-found: error
