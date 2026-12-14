@@ -14,3 +14,11 @@ src/android/frontend/local.properties
 
 # Player's own DELTARUNE copy - never commit
 gamedata/
+
+# PS4 packaging output (ps4/Makefile)
+ps4/*.pkg
+ps4/pkg.gp4
+ps4/eboot.bin
+ps4/*.oelf
+ps4/sce_sys/
+ps4/sce_module/

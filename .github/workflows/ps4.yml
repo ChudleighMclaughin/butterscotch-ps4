@@ -1,20 +1,17 @@
 name: PS4 port
-
-# This PC can't run WSL2 (virtualization is off), so Linux builds happen here.
 on:
   push:
     branches: ['ps4/**']
   workflow_dispatch:
-
 jobs:
-  # Phase 0 check: unchanged upstream runner builds on Linux (quick matrix).
+  # Unchanged upstream desktop builds still pass (quick matrix).
   Unix:
     uses: ./.github/workflows/build-desktop.yml
     with:
       full_matrix: false
 
-  # Phase 2: PS4 test .pkg (SDL2 window, pad input, /data log) built with OpenOrbis.
-  hello-pkg:
+  # GoldHEN .pkg of the runner, built with OpenOrbis (cmake -DPLATFORM=ps4, then ps4/Makefile).
+  pkg:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -22,18 +19,19 @@ jobs:
         run: |
           # PkgTool.Core (old .NET) needs OpenSSL 1.1, which noble dropped: take it from focal-security.
           echo "deb http://security.ubuntu.com/ubuntu focal-security main" | sudo tee /etc/apt/sources.list.d/focal-security.list
-          sudo apt-get update && sudo apt-get install -y lld libssl1.1
+          sudo apt-get update && sudo apt-get install -y lld ninja-build libssl1.1
           mkdir -p "$HOME/oo"
           curl -fsSL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz | tar xz -C "$HOME/oo"
-          OO="$(dirname "$(find "$HOME/oo" -name link.x | head -1)")"
-          echo "OO_PS4_TOOLCHAIN=$OO" >> "$GITHUB_ENV"
-          echo "toolchain: $OO"
-          find "$OO" \( -name 'libc.prx' -o -name 'right.sprx' -o -name 'libSDL2*' \) | head
-          clang --version | head -1
+          echo "OO_PS4_TOOLCHAIN=$(dirname "$(find "$HOME/oo" -name link.x | head -1)")" >> "$GITHUB_ENV"
+      - name: Build runner
+        run: |
+          cmake -B build-ps4 -G Ninja -DPLATFORM=ps4 -DCMAKE_BUILD_TYPE=Release \
+            -DBUTTERSCOTCH_COMMIT_HASH="$(git rev-parse --short HEAD)"
+          cmake --build build-ps4
       - name: Build .pkg
-        run: make -C ps4/hello
+        run: make -C ps4
       - uses: actions/upload-artifact@v7
         with:
-          name: butterscotch-ps4-hello
-          path: ps4/hello/*.pkg
+          name: butterscotch-ps4
+          path: ps4/*.pkg
           if-no-files-found: error

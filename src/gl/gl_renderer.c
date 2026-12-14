@@ -85,6 +85,11 @@ static bool hasVAO() {
 #endif
 }
 
+// OpenGL ES 2.0 only guarantees 16-bit depth renderbuffers (the PS4's Piglet rejects 24-bit ones).
+static GLenum surfaceDepthFormat(const GLModernRenderer* modernGl) {
+    return modernGl->isGLES && !modernGl->isGL3 ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
+}
+
 // ===[ Shader Compilation ]===
 
 #ifdef PLATFORM_VITA
@@ -2614,7 +2619,7 @@ static int32_t glCreateSurface(Renderer* renderer, int32_t width, int32_t height
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, gl->surfaceTexture[surfaceIndex], 0);
     glGenRenderbuffers(1, &modernGl->surfaceDepth[surfaceIndex]);
     glBindRenderbuffer(GL_RENDERBUFFER, modernGl->surfaceDepth[surfaceIndex]);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+    glRenderbufferStorage(GL_RENDERBUFFER, surfaceDepthFormat(modernGl), width, height);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, modernGl->surfaceDepth[surfaceIndex]);
     GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
     glDisable(GL_SCISSOR_TEST);
@@ -2696,7 +2701,7 @@ static void glSurfaceResize(Renderer* renderer, int32_t surfaceID, int32_t width
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, gl->surfaceTexture[surfaceID], 0);
     GLModernRenderer* modernGl = (GLModernRenderer*)renderer;
     glBindRenderbuffer(GL_RENDERBUFFER, modernGl->surfaceDepth[surfaceID]);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+    glRenderbufferStorage(GL_RENDERBUFFER, surfaceDepthFormat(modernGl), width, height);
     GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
     glDisable(GL_SCISSOR_TEST);
     glClearDepthBuffer(renderer, 1.0f);
