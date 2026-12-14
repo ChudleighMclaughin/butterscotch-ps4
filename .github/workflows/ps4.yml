@@ -20,7 +20,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install OpenOrbis toolchain
         run: |
-          sudo apt-get update && sudo apt-get install -y lld
+          # PkgTool.Core (old .NET) needs OpenSSL 1.1, which noble dropped: take it from focal-security.
+          echo "deb http://security.ubuntu.com/ubuntu focal-security main" | sudo tee /etc/apt/sources.list.d/focal-security.list
+          sudo apt-get update && sudo apt-get install -y lld libssl1.1
           mkdir -p "$HOME/oo"
           curl -fsSL https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz | tar xz -C "$HOME/oo"
           OO="$(dirname "$(find "$HOME/oo" -name link.x | head -1)")"
