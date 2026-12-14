@@ -8,7 +8,7 @@ Running log for the DELTARUNE PS4 port (GoldHEN homebrew). Newest entries at the
 |---|---|
 | 0 Repo + data | Done (2026-12-13) |
 | 1 Run on PC | Done (2026-12-13): both games playable on Linux; Castle Town not reached |
-| 2 PS4 hello world | In progress: .pkg builds in CI, untested on PS4 |
+| 2 PS4 hello world | Done (2026-12-13): .pkg installs, draws, reads the pad, logs to /data |
 | 3 PS4 platform layer | Not started |
 | 4 Chapter 1 playable | Not started |
 | 5 All chapters | Not started |
@@ -43,7 +43,7 @@ Supported games: **DELTARUNE** and **UNDERTALE** (Steam PC versions).
 Plan changes from the handoff doc: paths move from `/data/deltarune/` to `/data/butterscotch/<game>/`.
 Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, and Phase 6's setup screen lists both folders.
 
-## 2026-12-13: Phase 2 (in progress)
+## 2026-12-13: Phase 2 (done)
 
 - OpenOrbis PS4 Toolchain **v0.5.4** (2026-01, `toolchain-llvm-18.tar.gz`) installed in CI only. It ships **SDL2 and
   SDL2_image** (`-lSDL2`) and its own `libc.prx`, `libSceFios2.prx` and `right.sprx` (in `samples/*/`), so a .pkg
@@ -58,7 +58,32 @@ Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, 
   The log said "1 joystick(s)", but pressing buttons did nothing: the OpenOrbis SDL2 port sends **no
   `SDL_JOYDEVICEADDED` for an already-connected pad**, and the app only opened pads on that event.
   v1.01 opens joystick 0 at startup. **Phase 3 must do the same.** Check that Butterscotch's SDL2 backend doesn't rely on the event.
-- Done-check: the .pkg installs via GoldHEN, the colour changes with the pad, and log.txt can be pulled over FTP.
+- **PS4 test 2 (v1.01): done-check passed.** The colour cycles on every button. Log: `pad: Dualshock4, 20 buttons,
+  6 axes, 1 hats`.
+- **DualShock 4 map in the OpenOrbis SDL2 port** (from `OpenOrbis/SDL-PS4` `src/joystick/ps4/SDL_sysjoystick.c`,
+  matches the PS4 log):
+
+  | SDL joystick | DS4 |
+  |---|---|
+  | button 0 / 1 / 2 / 3 | Cross / Circle / Square / Triangle |
+  | button 4 / 5 | L1 / R1 |
+  | button 9 | Options |
+  | button 11 / 12 | L3 / R3 |
+  | button 13 / 14 / 15 / 16 (+ hat 0: 1 / 4 / 8 / 2) | D-pad up / down / left / right |
+  | button 17 | Touchpad click |
+  | button 18 / 19 | L2 / R2 (digital) |
+  | axis 0 / 1 | Left stick X / Y |
+  | axis 2 | L2 analog |
+  | axis 4 / 5 | Right stick X / Y |
+  | (none) | Share, PS button. R2 analog goes to axis 6, which is past `naxes` 6, so it's dropped |
+
+- **Driver caveats for Phase 3:**
+  - Axes are only reported outside about +-1000 (`setA`), so returning a stick to centre may never send a
+    "centred" event, and a stick could look stuck. Don't map the left stick to arrow keys through SDL axis events.
+    Either read `scePadReadState` directly or treat "no event this frame" as centred.
+  - No hotplug event for a pad that's already connected (see test 1).
+  - Butterscotch's SDL2 gamepad code expects SDL_GameController mappings. This driver is a raw joystick, so
+    the PS4 platform layer should map these button numbers to GameMaker keys itself (Deltarune/Undertale read keys first).
 
 ## 2026-12-13: Phase 1 (started)
 
