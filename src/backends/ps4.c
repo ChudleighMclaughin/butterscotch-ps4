@@ -12,6 +12,7 @@
 #include "log.h"
 #include "platformdefs.h"
 #include "gettime.h"
+#include "runner.h"
 #include "runner_keyboard.h"
 
 #define SCREEN_W 1920
@@ -171,7 +172,24 @@ void platformGetMousePos(double* xPos, double* yPos) {
 }
 
 void platformSwapBuffers(void) {
+    // Once a second: low fps means the game itself is slow; long swaps mean frames queue up behind the display.
+    static uint64_t windowStart, lastSwapEnd, slowestFrame, swapTotal;
+    static int32_t frames;
+    uint64_t swapStart = nowNanos();
     eglSwapBuffers(display, surface);
+    uint64_t swapEnd = nowNanos();
+    if (lastSwapEnd && swapEnd - lastSwapEnd > slowestFrame) slowestFrame = swapEnd - lastSwapEnd;
+    swapTotal += swapEnd - swapStart;
+    lastSwapEnd = swapEnd;
+    frames++;
+    if (!windowStart) windowStart = swapEnd;
+    if (swapEnd - windowStart >= 1000000000) {
+        logInfo("PS4: %d fps (room speed %.0f), slowest frame %.1f ms, swap %.1f ms avg\n", frames,
+                Runner_getEffectiveGameSpeed(g_runner), slowestFrame / 1e6, swapTotal / 1e6 / frames);
+        windowStart = swapEnd;
+        slowestFrame = swapTotal = 0;
+        frames = 0;
+    }
 }
 
 void* platformGetProcAddress(const char* name) {
