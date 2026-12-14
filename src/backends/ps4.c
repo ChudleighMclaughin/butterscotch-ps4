@@ -1,10 +1,11 @@
 // PS4 backend: video through Piglet (Sony's OpenGL ES 2.0) and EGL, the DualShock 4 through scePad.
-// No SDL here: OpenOrbis' SDL2 has no GL support, and its SDL_Init hung on the console (Phase 3 notes).
+// SDL only for audio (mojoAL plays through it); OpenOrbis' SDL2 has no GL, and its joystick init hung (Phase 3 notes).
 #include <stdbool.h>
 #include <orbis/libkernel.h>
 #include <orbis/Pigletv2VSH.h>
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
+#include <SDL2/SDL.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -137,6 +138,10 @@ bool platformInit(MAYBE_UNUSED int32_t reqW, MAYBE_UNUSED int32_t reqH, MAYBE_UN
         loadModule(path);
     }
     initPad();
+    // mojoAL starts and stops SDL audio for every data.win; on the PS4 a second start of the audio driver hangs
+    // (game_change to a chapter froze). Holding it open from here makes mojoAL only reopen the device.
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) logError("PS4: SDL audio failed to start: %s\n", SDL_GetError());
+    logInfo("PS4: SDL audio started\n");
     logInfo("PS4: loading Piglet\n");
     if (!initGraphics()) {
         logError("PS4: could not create the OpenGL ES context\n");
@@ -145,7 +150,9 @@ bool platformInit(MAYBE_UNUSED int32_t reqW, MAYBE_UNUSED int32_t reqH, MAYBE_UN
     return true;
 }
 
-void platformExit(void) {}
+void platformExit(void) {
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+}
 
 void platformInitFunctions(Runner* runner) {
     g_runner = runner;

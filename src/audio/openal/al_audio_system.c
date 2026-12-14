@@ -226,6 +226,7 @@ static void maInit(AudioSystem* audio, DataWin* dataWin, FileSystem* fileSystem)
     arrput(ma->base.audioGroups, dataWin);
     ma->fileSystem = fileSystem;
 
+    logInfo("Audio: opening OpenAL device\n");
     ma->alDevice = alcOpenDevice(nullptr);
     if (ma->alDevice == nullptr) {
         logWarn("Audio: Failed to open OpenAL device (error %d)\n", alGetError());
