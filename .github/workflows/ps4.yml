@@ -29,10 +29,13 @@ jobs:
             -DBUTTERSCOTCH_COMMIT_HASH="$(git rev-parse --short HEAD)"
           cmake --build build-ps4
       - name: Build .pkg
-        run: make -C ps4
+        run: |
+          make -C ps4
+          echo "PKG_VERSION=$(sed -n 's/^VERSION *:= *//p' ps4/Makefile)" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
         with:
-          name: butterscotch-ps4
+          # Versioned, so an older run's download isn't mistaken for the new one.
+          name: butterscotch-ps4-${{ env.PKG_VERSION }}
           path: |
             ps4/*.pkg
             build-ps4/butterscotch
