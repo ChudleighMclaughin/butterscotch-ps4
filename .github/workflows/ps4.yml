@@ -31,7 +31,10 @@ jobs:
       - name: Build .pkg
         run: |
           make -C ps4
-          echo "PKG_VERSION=$(sed -n 's/^VERSION *:= *//p' ps4/Makefile)" >> "$GITHUB_ENV"
+          VERSION="$(sed -n 's/^VERSION *:= *//p' ps4/Makefile)"
+          # Every build's .pkg is otherwise named after the content ID, so old copies get installed by mistake.
+          mv ps4/IV0000-*.pkg "ps4/Butterscotch-$VERSION.pkg"
+          echo "PKG_VERSION=$VERSION" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7
         with:
           # Versioned, so an older run's download isn't mistaken for the new one.
