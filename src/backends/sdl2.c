@@ -371,7 +371,8 @@ static int32_t SDLKeyToGml(int sdlkey) {
     // Special keys need mapping
     switch (sdlkey) {
         case SDLK_ESCAPE:    return VK_ESCAPE;
-        case SDLK_RETURN:    return VK_ENTER;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:  return VK_ENTER;
         case SDLK_TAB:       return VK_TAB;
         case SDLK_BACKSPACE: return VK_BACKSPACE;
         case SDLK_SPACE:     return VK_SPACE;
@@ -496,6 +497,15 @@ bool platformHandleEvents(void) {
 #ifdef PLATFORM_SWITCH
     return SwitchInput_handleEvents(g_runner);
 #else
+    // A tap whose down and up land in the same frame (seen under WSLg) would never look held to games that poll
+    // keyboard_check, so such releases are applied at the start of the next frame instead.
+    static bool keyDownThisFrame[GML_KEY_COUNT];
+    static bool keyReleaseNextFrame[GML_KEY_COUNT];
+    repeat(GML_KEY_COUNT, k) {
+        if (keyReleaseNextFrame[k]) RunnerKeyboard_onKeyUp(g_runner->keyboard, (int32_t) k);
+        keyReleaseNextFrame[k] = false;
+        keyDownThisFrame[k] = false;
+    }
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
@@ -510,12 +520,24 @@ bool platformHandleEvents(void) {
                 // During playback, suppress real keyboard input
                 if (e.key.repeat != 0)
                     break;
-                RunnerKeyboard_onKeyDown(g_runner->keyboard, SDLKeyToGml(e.key.keysym.sym));
+                {
+                    int32_t key = SDLKeyToGml(e.key.keysym.sym);
+                    if (key >= 0 && GML_KEY_COUNT > key) {
+                        keyDownThisFrame[key] = true;
+                        keyReleaseNextFrame[key] = false;
+                    }
+                    RunnerKeyboard_onKeyDown(g_runner->keyboard, key);
+                }
                 break;
-            case SDL_KEYUP:
+            case SDL_KEYUP: {
                 // During playback, suppress real keyboard input
-                RunnerKeyboard_onKeyUp(g_runner->keyboard, SDLKeyToGml(e.key.keysym.sym));
-                break;
+                int32_t key = SDLKeyToGml(e.key.keysym.sym);
+                if (key >= 0 && GML_KEY_COUNT > key && keyDownThisFrame[key]) {
+                    keyReleaseNextFrame[key] = true;
+                } else {
+                    RunnerKeyboard_onKeyUp(g_runner->keyboard, key);
+                }
+            } break;
             case SDL_TEXTINPUT:
                 // During playback, suppress real keyboard input
                 RunnerKeyboard_onCharacter(g_runner->keyboard, utf8_to_codepoint(e.text.text));
