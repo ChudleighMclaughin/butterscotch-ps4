@@ -9,7 +9,7 @@ Running log for the DELTARUNE PS4 port (GoldHEN homebrew). Newest entries at the
 | 0 Repo + data | Done (2026-12-13) |
 | 1 Run on PC | Done (2026-12-13): both games playable on Linux; Castle Town not reached |
 | 2 PS4 hello world | Done (2026-12-13): .pkg installs, draws, reads the pad, logs to /data |
-| 3 PS4 platform layer | Done (2026-12-14): DELTARUNE boots to its menu on the PS4 (v1.04) |
+| 3 PS4 platform layer | Done (2026-12-14): DELTARUNE boots on the PS4 (v1.04); Chapter 1 runs at full speed (v1.09) |
 | 4 Chapter 1 playable | Not started |
 | 5 All chapters | Not started |
 | 6 Polish + package | Not started |
@@ -68,7 +68,20 @@ DELTARUNE opens on the PS4 (CUH-2115B, 12.52, GoldHEN) with `Butterscotch-1.04.p
   runs on a 16 MB pthread. `src/ps4/main.c` has a SIGSEGV/BUS/ILL/FPE handler that logs rip and the stack to
   `/data/butterscotch/log.txt`; use addr2line on the CI artifact's unsigned `butterscotch` ELF.
 - **Audio** still goes through mojoAL on SDL2 audio. "OpenAL engine initialized" is logged; not yet confirmed audible.
+- **Clock (fixed in 1.09).** OpenOrbis' musl headers use Linux clock IDs, so `clock_gettime(CLOCK_MONOTONIC)` asked the
+  FreeBSD kernel for clock 1, `CLOCK_VIRTUAL` (the app's CPU time, stopped while sleeping). The game ran several times
+  slower than real time with heavy button lag while logging "30 fps". `nowNanos()` uses `sceKernelGetProcessTime()` on
+  the PS4. Any other `clock_gettime` use on the PS4 has the same trap.
+- **Performance line.** Once a second log.txt gets fps, cpu ms/frame, "waiting for gpu" (glFinish before the swap,
+  which also keeps at most one frame queued), swap, idle, free flexible memory, and GL calls per frame
+  (`src/ps4/glstats.c`). With real time: 30 fps, ~1 ms cpu, ~15 ms waiting (GPU plus display wait), ~50% idle.
+  Piglet's EXT_disjoint_timer_query spans the display wait, so it read ~33 ms (and ~350 ms under the clock bug); removed.
+- **Chapter switch.** Picking a chapter loads its own data.win and seven 2048x2048 texture pages; it takes a while with
+  a black screen (Phase 4: make it faster or show something). SDL audio is held open from `platformInit`, so mojoAL
+  only reopens the device between data.win files (added in 1.07 on a guess that the restart hung; the "hang" was
+  really the slow load, but holding it is harmless).
 - **Correction:** commit `0cec9c9`'s message says it added `vendor/mojoal/AL/alc.h`; that file was already tracked.
+- **Correction:** commit `78b8062` (1.08) blames a ~350 ms GPU frame; that was the clock bug above, the GPU is fast.
 
 ## 2026-12-13: Phase 2 (done)
 
