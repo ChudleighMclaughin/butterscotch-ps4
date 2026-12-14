@@ -24,6 +24,8 @@ static int32_t pigletModule = -1;
 static EGLDisplay display = EGL_NO_DISPLAY;
 static EGLSurface surface = EGL_NO_SURFACE;
 static void initGpuTimer(void);
+void ps4GlStatsInstall(void);
+void ps4GlStatsFormat(char* out, size_t size, int frames);
 
 static int32_t loadModule(const char* path) {
     int32_t handle = (int32_t) sceKernelLoadStartModule(path, 0, NULL, 0, NULL, NULL);
@@ -223,9 +225,15 @@ static void timeGpuFrame(void) {
 }
 
 void platformSwapBuffers(void) {
-    static uint64_t windowStart, lastSwapEnd, slowestFrame, swapNanos, lowestFreeMemory = UINT64_MAX;
+    static uint64_t windowStart, lastSwapEnd, slowestFrame, swapNanos, finishNanos, lowestFreeMemory = UINT64_MAX;
     static int32_t frames;
+    ps4GlStatsInstall();
+    // Waiting for the GPU keeps frames from piling up behind it (that queue was the growing button lag), and gives
+    // a wall-clock GPU time to check the timer queries against.
+    uint64_t finishStart = nowNanos();
+    glFinish();
     uint64_t swapStart = nowNanos();
+    finishNanos += swapStart - finishStart;
     eglSwapBuffers(display, surface);
     uint64_t swapEnd = nowNanos();
     timeGpuFrame();
@@ -241,16 +249,19 @@ void platformSwapBuffers(void) {
     // OpenOrbis declares the argument as size_t; the kernel takes a size_t* to write into.
     sceKernelAvailableFlexibleMemorySize((size_t) &freeMemory);
     if (freeMemory < lowestFreeMemory) lowestFreeMemory = freeMemory;
-    double cpu = (double) (window - sleptNanos - swapNanos) / 1e6 / frames;
+    double cpu = (double) (window - sleptNanos - swapNanos - finishNanos) / 1e6 / frames;
     char gpu[24] = "n/a";
     if (gpuFrames) snprintf(gpu, sizeof(gpu), "%.1f ms/frame", gpuNanos / 1e6 / gpuFrames);
-    logInfo("PS4: %d fps (room speed %.0f) | cpu %.1f ms/frame | gpu %s | swap %.1f ms | idle %.0f%% | slowest frame "
-            "%.1f ms | free memory %zu MB (lowest %zu MB)\n",
+    logInfo("PS4: %d fps (room speed %.0f) | cpu %.1f ms/frame | gpu %s | waiting for gpu %.1f ms | swap %.1f ms | "
+            "idle %.0f%% | slowest frame %.1f ms | free memory %zu MB (lowest %zu MB)\n",
             frames, Runner_getEffectiveGameSpeed(g_runner), cpu,
-            gpu, swapNanos / 1e6 / frames, 100.0 * sleptNanos / window,
+            gpu, finishNanos / 1e6 / frames, swapNanos / 1e6 / frames, 100.0 * sleptNanos / window,
             slowestFrame / 1e6, freeMemory >> 20, (size_t) (lowestFreeMemory >> 20));
+    char glCalls[256];
+    ps4GlStatsFormat(glCalls, sizeof(glCalls), frames);
+    logInfo("PS4: %s\n", glCalls);
     windowStart = swapEnd;
-    slowestFrame = swapNanos = sleptNanos = gpuNanos = 0;
+    slowestFrame = swapNanos = finishNanos = sleptNanos = gpuNanos = 0;
     frames = gpuFrames = 0;
 }
 
