@@ -1,4 +1,5 @@
 #include <loop.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -10,7 +11,7 @@
 #define ROOT "/data/butterscotch"
 
 extern FILE* ps4LogFile;
-int main(int argc, char* argv[]);
+int main(void);
 
 // Logs where a crash happened. rip minus main's address, plus main's address in the ELF, is the crash site
 // (llvm-addr2line on the unsigned ELF from CI).
@@ -24,17 +25,48 @@ static void onCrash(int sig, MAYBE_UNUSED siginfo_t* info, void* context) {
     _exit(1);
 }
 
-int main(int argc, char* argv[]) {
-    (void) argc;
-    mkdir(ROOT, 0777);
-    // There is no console: the runner's log goes to a file that can be read over FTP.
-    ps4LogFile = fopen(ROOT "/log.txt", "w");
+static void installCrashHandler(void) {
+    // Own stack for the handler, so a stack overflow is reported too.
+    static char handlerStack[64 * 1024];
+    stack_t altStack = {.ss_sp = handlerStack, .ss_size = sizeof(handlerStack)};
+    sigaltstack(&altStack, NULL);
 
     struct sigaction action = {0};
     action.__sa_handler.__sa_sigaction = onCrash; // OpenOrbis' sa_sigaction macro names a member that does not exist
-    action.sa_flags = SA_SIGINFO;
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK;
     const int fatal[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
     for (int i = 0; i < 5; i++) sigaction(fatal[i], &action, NULL);
+}
+
+static int runGame(void);
+
+static void* gameThread(void* result) {
+    installCrashHandler(); // the alternate stack is per thread
+    *(int*) result = runGame();
+    return NULL;
+}
+
+int main(void) {
+    mkdir(ROOT, 0777);
+    // There is no console: the runner's log goes to a file that can be read over FTP.
+    ps4LogFile = fopen(ROOT "/log.txt", "w");
+    installCrashHandler();
+
+    // The PS4's main thread stack is far smaller than the 8 MB the runner gets on Linux.
+    int ret = 1;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 16 * 1024 * 1024);
+    pthread_t thread;
+    if (pthread_create(&thread, &attr, gameThread, &ret) != 0) {
+        logError("PS4: could not start the game thread\n");
+        return 1;
+    }
+    pthread_join(thread, NULL);
+    return ret;
+}
+
+static int runGame(void) {
 
     // shortcut: DELTARUNE wins when both games are present, until the Phase 5 picker exists.
     const char* game = access(ROOT "/deltarune/data.win", F_OK) == 0 ? "deltarune" : "undertale";
@@ -56,7 +88,7 @@ int main(int argc, char* argv[]) {
     args.dataWinPath = dataWinPath;
     args.saveFolder = saveFolder;
 
-    int ret = loop(args, argv[0]);
+    int ret = loop(args, "/app0/eboot.bin");
     logInfo("PS4: loop returned %d\n", ret);
     freeCommandLineArgs(&args);
     return ret;

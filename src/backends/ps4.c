@@ -111,9 +111,12 @@ static bool initGraphics(void) {
 
 bool platformInit(MAYBE_UNUSED int32_t reqW, MAYBE_UNUSED int32_t reqH, MAYBE_UNUSED const char* title,
                   MAYBE_UNUSED bool headless, MAYBE_UNUSED bool fullscreen) {
+    logInfo("PS4: platformInit\n");
     if (SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_TIMER) != 0) logError("PS4: SDL_Init failed: %s\n", SDL_GetError());
     // OpenOrbis' SDL2 sends no SDL_JOYDEVICEADDED for a pad that is already connected, so open it now.
+    logInfo("PS4: %d pad(s)\n", SDL_NumJoysticks());
     if (SDL_NumJoysticks() > 0) SDL_JoystickOpen(0);
+    logInfo("PS4: loading Piglet\n");
     if (!initGraphics()) {
         logError("PS4: could not create the OpenGL ES context\n");
         return false;
