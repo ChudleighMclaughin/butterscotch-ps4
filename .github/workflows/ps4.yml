@@ -33,5 +33,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: butterscotch-ps4
-          path: ps4/*.pkg
+          path: |
+            ps4/*.pkg
+            build-ps4/butterscotch
           if-no-files-found: error
