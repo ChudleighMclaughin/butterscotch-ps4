@@ -9,7 +9,7 @@ Running log for the DELTARUNE PS4 port (GoldHEN homebrew). Newest entries at the
 | 0 Repo + data | Done (2026-12-13) |
 | 1 Run on PC | Done (2026-12-13): both games playable on Linux; Castle Town not reached |
 | 2 PS4 hello world | Done (2026-12-13): .pkg installs, draws, reads the pad, logs to /data |
-| 3 PS4 platform layer | Not started |
+| 3 PS4 platform layer | Done (2026-12-14): DELTARUNE boots to its menu on the PS4 (v1.04) |
 | 4 Chapter 1 playable | Not started |
 | 5 All chapters | Not started |
 | 6 Polish + package | Not started |
@@ -42,6 +42,33 @@ Supported games: **DELTARUNE** and **UNDERTALE** (Steam PC versions).
 
 Plan changes from the handoff doc: paths move from `/data/deltarune/` to `/data/butterscotch/<game>/`.
 Phase 1 also boots UNDERTALE on PC, Phase 5 adds the picker and game switching, and Phase 6's setup screen lists both folders.
+
+## 2026-12-14: Phase 3 (done)
+
+DELTARUNE opens on the PS4 (CUH-2115B, 12.52, GoldHEN) with `Butterscotch-1.04.pkg`. Code: `cmake/ps4.cmake`,
+`cmake/ps4_fixups.h`, `src/backends/ps4.c`, `src/ps4/`, `ps4/Makefile`, `.github/workflows/ps4.yml`.
+
+- **Build.** `cmake -DPLATFORM=ps4` with the OpenOrbis toolchain file; `make -C ps4` makes the .pkg. PkgTool.Core needs
+  OpenSSL 1.1, so the .pkg is only built in CI (artifact `butterscotch-ps4-<version>`, file `Butterscotch-<version>.pkg`).
+  Bump `VERSION` in `ps4/Makefile` every test build: twice an old same-named .pkg got installed instead of the new one.
+- **Video.** OpenOrbis' SDL2 has no GL, so `ps4.c` makes a GLES2 context with EGL on Piglet by hand and Butterscotch's
+  MODERN_GL renderer runs on it via glad. Depth renderbuffers are 16-bit on GLES2 (`surfaceDepthFormat` in gl_renderer.c).
+  Piglet accepted the first config tried: 128 MB system, 512 MB video, 0 flexible.
+- **Shader compiler (player setup step).** Retail firmware has Piglet but not `libSceShaccVSH.sprx`, so shaders fail to
+  compile. The player must copy the pair into `/data/self/system/common/lib/` (Sony files, never in our .pkg):
+  - `libScePigletv2VSH.sprx` 744,208 bytes, sha256 `69d6b3adc85b6edf5208b7f18fad3b2638ae7c4648f78880877bae3aa4202efd`
+  - `libSceShaccVSH.sprx` 10,394,272 bytes, sha256 `0a64982b0d7e33701745ab5180a1d314c11980215e418d14e868c75de3ca1e12`
+  We took them from RetroArch PS4's `/mnt/sandbox/pfsmnt/<id>-app0/sce_module/` while it ran. GoldHEN's FTP decrypts
+  SELFs on download; send the FTP command `DECRYPT` to toggle that off (and again to turn it back on) to get the raw files.
+- **System libraries.** With Piglet's fself rights (paid `0x3800000000000035`) libSceSysCore, Mbus, Ipmi, SystemService,
+  UserService, AudioOut and Pad aren't loaded for us. Calling scePad/sceUserService without loading them hangs (1.02 in
+  SDL_Init, 1.03 in sceUserServiceInitialize). `platformInit` loads them from the sandbox `common/lib`.
+- **Input.** scePad directly, no SDL in the backend. Cross=Z, Circle=X, Triangle/Options=C, d-pad and left stick=arrows.
+- **Crashes.** The PS4 main thread's stack is too small for the VM (1.01 died right after "VM: Initialized"); the game
+  runs on a 16 MB pthread. `src/ps4/main.c` has a SIGSEGV/BUS/ILL/FPE handler that logs rip and the stack to
+  `/data/butterscotch/log.txt`; use addr2line on the CI artifact's unsigned `butterscotch` ELF.
+- **Audio** still goes through mojoAL on SDL2 audio. "OpenAL engine initialized" is logged; not yet confirmed audible.
+- **Correction:** commit `0cec9c9`'s message says it added `vendor/mojoal/AL/alc.h`; that file was already tracked.
 
 ## 2026-12-13: Phase 2 (done)
 
