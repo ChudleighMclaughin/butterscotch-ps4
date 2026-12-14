@@ -13,6 +13,9 @@
 
 #include "stdio_compat.h"
 #include <stdlib.h>
+#ifdef PLATFORM_PS4
+#include "gettime.h"
+#endif
 #include "string_compat.h"
 #include "stb_ds.h"
 
@@ -327,6 +330,17 @@ static void maUpdate(AudioSystem* audio, float deltaTime) {
                 alGetBufferi(buf, AL_CHANNELS, &channels);
                 if (bits > 0 && channels > 0) {
                     inst->playedSamples += (uint64_t) (sizeBytes * 8 / (bits * channels));
+#ifdef PLATFORM_PS4
+                    // Pitch check: a stream should use up its own sample rate's worth of samples per real second.
+                    static uint64_t checkStart, checkSamples;
+                    checkSamples += (uint64_t) (sizeBytes * 8 / (bits * channels));
+                    if (!checkStart) checkStart = nowNanos(), checkSamples = 0;
+                    if (nowNanos() - checkStart >= 5000000000ull) {
+                        logInfo("Audio: streams used %.0f samples/s (this track is %d Hz)\n",
+                                checkSamples * 1e9 / (double) (nowNanos() - checkStart), inst->streamSampleRate);
+                        checkStart = nowNanos(), checkSamples = 0;
+                    }
+#endif
                 }
 
                 if (!inst->streamEnded) {
