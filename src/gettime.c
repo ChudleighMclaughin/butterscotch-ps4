@@ -4,6 +4,8 @@
 #include <timer.h>
 #elif defined(PLATFORM_PS3)
 #include <sys/systime.h>
+#elif defined(PLATFORM_PS4)
+#include <orbis/libkernel.h>
 #elif defined(_WIN32)
 #include <windows.h>
 #elif defined(__APPLE__)
@@ -26,6 +28,10 @@ uint64_t nowNanos(void) {
     return sec * 1000000000 + (rem * 1000000000) / clk;
 #elif defined(PLATFORM_PS3)
     return ((double)__builtin_ppc_get_timebase()/(double)sysGetTimebaseFrequency());
+#elif defined(PLATFORM_PS4)
+    // Not clock_gettime: OpenOrbis' headers use Linux clock IDs, and the kernel reads CLOCK_MONOTONIC (1) as FreeBSD's
+    // CLOCK_VIRTUAL, the app's CPU time, which stops while it sleeps. That ran the game ~10x slow at a "30 fps".
+    return sceKernelGetProcessTime() * 1000;
 #elif defined(_WIN32)
     static uint64_t freq = 0;
     if (freq == 0) {
