@@ -145,6 +145,10 @@ static void initPad(void) {
 
 bool platformInit(MAYBE_UNUSED int32_t reqW, MAYBE_UNUSED int32_t reqH, MAYBE_UNUSED const char* title,
                   MAYBE_UNUSED bool headless, MAYBE_UNUSED bool fullscreen) {
+    // The game select menu starts the platform before the runner does.
+    static bool started;
+    if (started) return true;
+    started = true;
     logInfo("PS4: platformInit\n");
     // With Piglet's fself rights these system libraries are not loaded for us (Ship of Harkinian's PS4 port does
     // the same), and calling into one that isn't loaded hangs.
@@ -279,6 +283,79 @@ bool platformHandleEvents(void) {
         keyHeld[i] = held;
     }
     return false;
+}
+
+// ===[ Game select menu, shown before the runner starts ]===
+// shortcut: blocky 5x7 letters drawn as scissored clears, no textures or shaders; replace when the menu gets styled.
+static const char fontLetters[] = "ADELNRTU";
+static const uint8_t font[][7] = {
+    {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}, // A
+    {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E}, // D
+    {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}, // E
+    {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}, // L
+    {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}, // N
+    {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}, // R
+    {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}, // T
+    {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}, // U
+};
+
+static void drawRect(int x, int y, int w, int h, float r, float g, float b) {
+    glScissor(x, SCREEN_H - y - h, w, h); // GL counts y from the bottom
+    glClearColor(r, g, b, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
+static void drawText(const char* text, int centerY, int scale, float r, float g, float b) {
+    int x = (SCREEN_W - (int) strlen(text) * 6 * scale) / 2;
+    for (; *text; text++, x += 6 * scale) {
+        const char* letter = strchr(fontLetters, *text);
+        if (!letter) continue;
+        for (int row = 0; row < 7; row++)
+            for (int col = 0; col < 5; col++)
+                if (font[letter - fontLetters][row] & (0x10 >> col))
+                    drawRect(x + col * scale, centerY - 7 * scale / 2 + row * scale, scale, scale, r, g, b);
+    }
+}
+
+int ps4PickGame(const char* const labels[], const bool present[], int count) {
+    if (!platformInit(SCREEN_W, SCREEN_H, "", false, true)) return -1;
+    int selected = 0;
+    while (selected < count && !present[selected]) selected++;
+    if (selected == count) return -1;
+
+    uint32_t lastButtons = UINT32_MAX; // ignore whatever is held when the menu opens
+    bool crossPressed = false;
+    for (;;) {
+        OrbisPadData data;
+        uint32_t buttons = 0;
+        if (pad >= 0 && scePadReadState(pad, &data) == 0) {
+            buttons = data.buttons;
+            if (data.leftStick.y < 64) buttons |= ORBIS_PAD_BUTTON_UP;
+            if (data.leftStick.y > 192) buttons |= ORBIS_PAD_BUTTON_DOWN;
+        }
+        uint32_t pressed = buttons & ~lastButtons;
+        lastButtons = buttons;
+        int step = (pressed & ORBIS_PAD_BUTTON_DOWN) ? 1 : (pressed & ORBIS_PAD_BUTTON_UP) ? count - 1 : 0;
+        for (int i = (selected + step) % count; step && i != selected; i = (i + step) % count)
+            if (present[i]) { selected = i; break; }
+        // On release, so the game does not see Cross still held as a press on its first frame.
+        if (pressed & ORBIS_PAD_BUTTON_CROSS) crossPressed = true;
+        if (crossPressed && !(buttons & ORBIS_PAD_BUTTON_CROSS)) return selected;
+
+        glDisable(GL_SCISSOR_TEST);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_SCISSOR_TEST);
+        for (int i = 0; i < count; i++) {
+            int y = SCREEN_H / 2 + (2 * i - count + 1) * 90;
+            if (!present[i]) drawText(labels[i], y, 10, 0.25f, 0.25f, 0.25f);
+            else if (i == selected) drawText(labels[i], y, 10, 1.0f, 1.0f, 0.0f);
+            else drawText(labels[i], y, 10, 1.0f, 1.0f, 1.0f);
+        }
+        glDisable(GL_SCISSOR_TEST);
+        eglSwapBuffers(display, surface);
+        sceKernelUsleep(16000);
+    }
 }
 
 void platformSleepUntil(uint64_t time) {

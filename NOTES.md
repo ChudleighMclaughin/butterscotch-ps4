@@ -29,7 +29,7 @@ Supported games: **DELTARUNE** and **UNDERTALE** (Steam PC versions).
   log.txt
 ```
 
-- **Picker:** at launch, `src/ps4/main.c` scans `/data/butterscotch/*/data.win` (later also `/mnt/usb0/butterscotch/`).
+- **Picker** (a basic version shipped in 1.13, see Phase 3 notes; this is the full plan): at launch, `src/ps4/main.c` scans `/data/butterscotch/*/data.win` (later also `/mnt/usb0/butterscotch/`).
   It shows a pad-driven list; one game found means it launches straight away, and none found shows the
   "copy your files here" screen (Phase 6). Then it sets `args.dataWinPath` and `args.saveFolder` and calls
   `loop()`, the same way the Vita/Switch ports do.
@@ -67,7 +67,14 @@ DELTARUNE opens on the PS4 (CUH-2115B, 12.52, GoldHEN) with `Butterscotch-1.04.p
 - **Crashes.** The PS4 main thread's stack is too small for the VM (1.01 died right after "VM: Initialized"); the game
   runs on a 16 MB pthread. `src/ps4/main.c` has a SIGSEGV/BUS/ILL/FPE handler that logs rip and the stack to
   `/data/butterscotch/log.txt`; use addr2line on the CI artifact's unsigned `butterscotch` ELF.
-- **Audio** still goes through mojoAL on SDL2 audio. "OpenAL engine initialized" is logged; not yet confirmed audible.
+- **Audio** goes through mojoAL on SDL2 audio. OpenOrbis' SDL PS4 driver calls `sceAudioOutOutput(port, NULL)` in
+  WaitDevice, which drains the queue and left a gap every block (choppy, crackly). `ps4.c` defines its own
+  `sceAudioOutOutput` that skips NULL and forwards to libSceAudioOut, so one block stays queued (fixed in 1.11).
+  Still open: music plays slightly high. 1.12 logs "Audio: streams used X samples/s" (al_audio_system.c) to measure it.
+- **Game select menu (1.13).** `ps4PickGame` in `ps4.c` shows DELTARUNE / UNDERTALE before `loop()`; d-pad or stick
+  moves, Cross starts (on release, so the game doesn't see Cross held). A game without a `data.win` is grey and skipped.
+  Drawn as blocky letters with scissored clears, not Butterscotch's renderer (that only exists inside `loop()`);
+  restyle later. Returning to the menu when a game quits isn't done: `loop()`'s shutdown stops SDL audio.
 - **Clock (fixed in 1.09).** OpenOrbis' musl headers use Linux clock IDs, so `clock_gettime(CLOCK_MONOTONIC)` asked the
   FreeBSD kernel for clock 1, `CLOCK_VIRTUAL` (the app's CPU time, stopped while sleeping). The game ran several times
   slower than real time with heavy button lag while logging "30 fps". `nowNanos()` uses `sceKernelGetProcessTime()` on
