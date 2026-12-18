@@ -448,22 +448,6 @@ typedef struct BufferQueue
     SDL_atomic_t num_items;  /* counts just_queued+head/tail */
 } BufferQueue;
 
-#define pitch_framesize 1024
-#define pitch_framesize2 512
-typedef struct PitchState
-{
-    /* !!! FIXME: this is a wild amount of memory for pitch-shifting! */
-    ALfloat infifo[pitch_framesize];
-    ALfloat outfifo[pitch_framesize];
-    ALfloat workspace[2*pitch_framesize];
-    ALfloat lastphase[pitch_framesize2+1];
-    ALfloat sumphase[pitch_framesize2+1];
-    ALfloat outputaccum[2*pitch_framesize];
-    ALfloat synmagn[pitch_framesize2+1];
-    ALfloat synfreq[pitch_framesize2+1];
-    ALint rover;
-} PitchState;
-
 
 typedef struct ALsource ALsource;
 
@@ -501,7 +485,6 @@ SIMDALIGNEDSTRUCT ALsource
     ALboolean offset_latched;  /* AL_SEC_OFFSET, etc, say set values apply to next alSourcePlay if not currently playing! */
     ALint queue_channels;
     ALsizei queue_frequency;
-    PitchState *pitchstate;
     ALsource *playlist_next;  /* linked list that contains currently-playing sources! Only touched by mixer thread! */
 };
 
@@ -1174,222 +1157,8 @@ static void mix_float32_c2_neon(const ALfloat * restrict panning, const float * 
 #endif
 
 
-/****************************************************************************
-*
-* pitch_fft and pitch_shift are modified versions of code from:
-*
-*    http://blogs.zynaptiq.com/bernsee/pitch-shifting-using-the-ft/
-*
-*   The original code has this copyright/license:
-*
-*****************************************************************************
-*
-* COPYRIGHT 1999-2015 Stephan M. Bernsee <s.bernsee [AT] zynaptiq [DOT] com>
-*
-* 						The Wide Open License (WOL)
-*
-* Permission to use, copy, modify, distribute and sell this software and its
-* documentation for any purpose is hereby granted without fee, provided that
-* the above copyright notice and this license appear in all source copies. 
-* THIS SOFTWARE IS PROVIDED "AS IS" WITHOUT EXPRESS OR IMPLIED WARRANTY OF
-* ANY KIND. See http://www.dspguru.com/wol.htm for more information.
-*
-*****************************************************************************/ 
-
-/* FFT routine, (C)1996 S.M.Bernsee. */
-static void pitch_fft(float *fftBuffer, int fftFrameSize, int sign)
-{
-    float wr, wi, arg, *p1, *p2, temp;
-    float tr, ti, ur, ui, *p1r, *p1i, *p2r, *p2i;
-    int i, bitm, j, le, le2, k;
-
-    for (i = 2; i < 2*fftFrameSize-2; i += 2) {
-        for (bitm = 2, j = 0; bitm < 2*fftFrameSize; bitm <<= 1) {
-            if (i & bitm) j++;
-            j <<= 1;
-        }
-        if (i < j) {
-            p1 = fftBuffer+i; p2 = fftBuffer+j;
-            temp = *p1; *(p1++) = *p2;
-            *(p2++) = temp; temp = *p1;
-            *p1 = *p2; *p2 = temp;
-        }
-    }
-    const int endval = (int)(SDL_log(fftFrameSize)/SDL_log(2.)+.5);   /* !!! FIXME: precalc this. */
-    for (k = 0, le = 2; k < endval; k++) {
-        le <<= 1;
-        le2 = le>>1;
-        ur = 1.0f;
-        ui = 0.0f;
-        arg = (float) (M_PI / (le2>>1));
-        wr = SDL_cosf(arg);
-        wi = sign*SDL_sinf(arg);
-        for (j = 0; j < le2; j += 2) {
-            p1r = fftBuffer+j; p1i = p1r+1;
-            p2r = p1r+le2; p2i = p2r+1;
-            for (i = j; i < 2*fftFrameSize; i += le) {
-                tr = *p2r * ur - *p2i * ui;
-                ti = *p2r * ui + *p2i * ur;
-                *p2r = *p1r - tr; *p2i = *p1i - ti;
-                *p1r += tr; *p1i += ti;
-                p1r += le; p1i += le;
-                p2r += le; p2i += le;
-            }
-            tr = ur*wr - ui*wi;
-            ui = ur*wi + ui*wr;
-            ur = tr;
-        }
-    }
-}
-
-static void pitch_shift(ALsource *src, const ALbuffer *buffer, int numSampsToProcess, const float *indata, float *outdata)
-{
-    const float pitchShift = src->pitch;
-    const float sampleRate = (float) buffer->frequency;
-    const int osamp = 4;
-    const int stepSize = pitch_framesize / osamp;
-    const int inFifoLatency = pitch_framesize - stepSize;
-    const double freqPerBin = sampleRate / (double)pitch_framesize;
-    const double expct = 2.0 * M_PI * ((double)stepSize / (double)pitch_framesize);
-
-    double magn, phase, tmp, window, real, imag;
-    int i,k, qpd, index;
-    PitchState *state = src->pitchstate;
-
-    SDL_assert(state != NULL);
-
-    if (state->rover == 0) state->rover = inFifoLatency;
-
-    /* main processing loop */
-    for (i = 0; i < numSampsToProcess; i++){
-
-        /* As long as we have not yet collected enough data just read in */
-        state->infifo[state->rover] = indata[i];
-        outdata[i] = state->outfifo[state->rover-inFifoLatency];
-        state->rover++;
-
-        /* now we have enough data for processing */
-        if (state->rover >= pitch_framesize) {
-            state->rover = inFifoLatency;
-
-            /* do windowing and re,im interleave */
-            for (k = 0; k < pitch_framesize;k++) {
-                window = -.5*SDL_cos(2.*M_PI*(double)k/(double)pitch_framesize)+.5;
-                state->workspace[2*k] = (ALfloat) (state->infifo[k] * window);
-                state->workspace[2*k+1] = 0.0f;
-            }
-
-
-            /* ***************** ANALYSIS ******************* */
-            /* do transform */
-            pitch_fft(state->workspace, pitch_framesize, -1);
-
-            /* this is the analysis step */
-            for (k = 0; k <= pitch_framesize2; k++) {
-
-                /* de-interlace FFT buffer */
-                real = state->workspace[2*k];
-                imag = state->workspace[2*k+1];
-
-                /* compute magnitude and phase */
-                magn = 2.*SDL_sqrt(real*real + imag*imag);
-                phase = SDL_atan2(imag,real);
-
-                /* compute phase difference */
-                tmp = phase - state->lastphase[k];
-                state->lastphase[k] = (ALfloat) phase;
-
-                /* subtract expected phase difference */
-                tmp -= (double)k*expct;
-
-                /* map delta phase into +/- Pi interval */
-                qpd = (int) (tmp/M_PI);
-                if (qpd >= 0) qpd += qpd&1;
-                else qpd -= qpd&1;
-                tmp -= M_PI*(double)qpd;
-
-                /* get deviation from bin frequency from the +/- Pi interval */
-                tmp = osamp*tmp/(2.*M_PI);
-
-                /* compute the k-th partials' true frequency */
-                tmp = (double)k*freqPerBin + tmp*freqPerBin;
-
-                /* store magnitude and true frequency in analysis arrays */
-                state->workspace[2*k] = (ALfloat) magn;
-                state->workspace[2*k+1] = (ALfloat) tmp;
-
-            }
-
-            /* ***************** PROCESSING ******************* */
-            /* this does the actual pitch shifting */
-            SDL_memset(state->synmagn, '\0', sizeof (state->synmagn));
-            for (k = 0; k <= pitch_framesize2; k++) {
-                index = (int) (k*pitchShift);
-                if (index <= pitch_framesize2) { 
-                    state->synmagn[index] += state->workspace[2*k];
-                    state->synfreq[index] = state->workspace[2*k+1] * pitchShift;
-                } 
-            }
-            
-            /* ***************** SYNTHESIS ******************* */
-            /* this is the synthesis step */
-            for (k = 0; k <= pitch_framesize2; k++) {
-
-                /* get magnitude and true frequency from synthesis arrays */
-                magn = state->synmagn[k];
-                tmp = state->synfreq[k];
-
-                /* subtract bin mid frequency */
-                tmp -= (double)k*freqPerBin;
-
-                /* get bin deviation from freq deviation */
-                tmp /= freqPerBin;
-
-                /* take osamp into account */
-                tmp = 2.*M_PI*tmp/osamp;
-
-                /* add the overlap phase advance back in */
-                tmp += (double)k*expct;
-
-                /* accumulate delta phase to get bin phase */
-                state->sumphase[k] += (ALfloat) tmp;
-                phase = state->sumphase[k];
-
-                /* get real and imag part and re-interleave */
-                state->workspace[2*k] = (ALfloat) (magn*SDL_cos(phase));
-                state->workspace[2*k+1] = (ALfloat) (magn*SDL_sin(phase));
-            } 
-
-            /* zero negative frequencies */
-            for (k = pitch_framesize+2; k < 2*pitch_framesize; k++) state->workspace[k] = 0.;
-
-            /* do inverse transform */
-            pitch_fft(state->workspace, pitch_framesize, 1);
-
-            /* do windowing and add to output accumulator */ 
-            for(k=0; k < pitch_framesize; k++) {
-                window = -.5*SDL_cos(2.*M_PI*(double)k/(double)pitch_framesize)+.5;
-                state->outputaccum[k] += (ALfloat) (2.*window*state->workspace[2*k]/(pitch_framesize2*osamp));
-            }
-            for (k = 0; k < stepSize; k++) state->outfifo[k] = state->outputaccum[k];
-
-            /* shift accumulator */
-            SDL_memmove(state->outputaccum, state->outputaccum+stepSize, pitch_framesize*sizeof(float));
-
-            /* move input FIFO */
-            for (k = 0; k < inFifoLatency; k++) state->infifo[k] = state->infifo[k+stepSize];
-        }
-    }
-}
-
 static void mix_buffer(ALsource *src, const ALbuffer *buffer, const ALfloat * restrict panning, const float * restrict data, float * restrict stream, const ALsizei mixframes)
 {
-    if ((src->pitch != 1.0f) && (src->pitchstate != NULL)) {
-        float *pitched = (float *) alloca(mixframes * buffer->channels * sizeof (float));
-        pitch_shift(src, buffer, mixframes * buffer->channels, data, pitched);
-        data = pitched;
-    }
-
     const ALfloat left = panning[0];
     const ALfloat right = panning[1];
     FIXME("currently expects output to be stereo");
@@ -3721,17 +3490,60 @@ static ALboolean _alIsSource(const ALuint name)
 }
 ENTRYPOINT(ALboolean,alIsSource,(ALuint name),(name))
 
+/* Butterscotch: AL_PITCH changes the playback rate (speed and pitch together), as OpenAL Soft and GameMaker do, by
+   telling the resampler the buffer runs at frequency * pitch. Upstream's FFT pitch shifter kept the speed and warbled. */
+static ALboolean source_make_stream(ALCcontext *ctx, const int channels, const int frequency, const ALfloat pitch, SDL_AudioStream **stream)
+{
+    const int rate = (int) (frequency * pitch + 0.5f);
+    *stream = NULL;
+    if (rate == ctx->device->frequency) {
+        return AL_TRUE;  /* no resampling needed */
+    }
+    *stream = SDL_NewAudioStream(AUDIO_F32SYS, channels, rate, AUDIO_F32SYS, channels, ctx->device->frequency);
+    if (!*stream) {
+        set_al_error(ctx, AL_OUT_OF_MEMORY);
+        return AL_FALSE;
+    }
+    return AL_TRUE;
+}
+
 static void source_set_pitch(ALCcontext *ctx, ALsource *src, const ALfloat pitch)
 {
-    /* only allocate pitchstate if the pitch every changes, because it's a lot of
-       RAM and we leave it allocated to the source until forever once needed */
-    if ((pitch != 1.0f) && (src->pitchstate == NULL)) {
-        src->pitchstate = (PitchState *) SDL_calloc(1, sizeof (PitchState));
-        if (src->pitchstate == NULL) {
-            set_al_error(ctx, AL_OUT_OF_MEMORY);
-        }
+    const int frequency = src->queue_frequency ? src->queue_frequency : (src->buffer ? src->buffer->frequency : 0);
+    const int framesize = (int) (src->queue_channels * sizeof (float));
+    SDL_AudioStream *stream = NULL;
+    SDL_AudioStream *freestream;
+    ALboolean must_lock;
+
+    if (pitch <= 0.0f) {
+        set_al_error(ctx, AL_INVALID_VALUE);
+        return;
+    } else if (pitch == src->pitch || !frequency) {  /* without a buffer, the stream is made when one is set or queued */
+        src->pitch = pitch;
+        return;
+    } else if (!source_make_stream(ctx, src->queue_channels, frequency, pitch, &stream)) {
+        return;
     }
+
+    must_lock = SDL_AtomicGet(&src->mixer_accessible) ? AL_TRUE : AL_FALSE;
+    if (must_lock) {
+        SDL_LockMutex(ctx->source_lock);
+    }
+    freestream = src->stream;
+    if (freestream) {
+        /* rewind past the input the old stream still holds, so a pitch change doesn't skip audio */
+        const double oldrate = (int) (frequency * src->pitch + 0.5f);
+        const int heldframes = (int) ((SDL_AudioStreamAvailable(freestream) / framesize) * oldrate / ctx->device->frequency);
+        src->offset = SDL_max(0, src->offset - heldframes * framesize);
+    }
+    src->stream = stream;
     src->pitch = pitch;
+    if (must_lock) {
+        SDL_UnlockMutex(ctx->source_lock);
+    }
+    if (freestream) {
+        SDL_FreeAudioStream(freestream);
+    }
 }
 
 static void _alSourcefv(const ALuint name, const ALenum param, const ALfloat *values)
@@ -3823,14 +3635,10 @@ static void set_source_static_buffer(ALCcontext *ctx, ALsource *src, const ALuin
             SDL_AudioStream *freestream = NULL;
             /* We only use the stream for resampling, not for channel conversion. */
             FIXME("keep the existing stream if formats match?");
-            if (buffer && (ctx->device->frequency != buffer->frequency)) {
-                stream = SDL_NewAudioStream(AUDIO_F32SYS, buffer->channels, buffer->frequency, AUDIO_F32SYS, buffer->channels, ctx->device->frequency);
-                if (!stream) {
-                    set_al_error(ctx, AL_OUT_OF_MEMORY);
-                    return;
-                }
-                FIXME("need a way to prealloc space in the stream, so the mixer doesn't have to malloc");
+            if (buffer && !source_make_stream(ctx, buffer->channels, buffer->frequency, src->pitch, &stream)) {
+                return;
             }
+            FIXME("need a way to prealloc space in the stream, so the mixer doesn't have to malloc");
 
             /* this can happen if you alSource(AL_BUFFER) while the exact source is in the middle of mixing */
             FIXME("Double-check this lock; we shouldn't be able to reach this if the source is playing.");
@@ -4451,14 +4259,10 @@ static void _alSourceQueueBuffers(const ALuint name, const ALsizei nb, const ALu
         SDL_assert(!src->queue_channels);
         SDL_assert(!src->stream);
         /* We only use the stream for resampling, not for channel conversion. */
-        if (ctx->device->frequency != queue_frequency) {
-            stream = SDL_NewAudioStream(AUDIO_F32SYS, queue_channels, queue_frequency, AUDIO_F32SYS, queue_channels, ctx->device->frequency);
-            if (!stream) {
-                set_al_error(ctx, AL_OUT_OF_MEMORY);
-                failed = AL_TRUE;
-            }
-            FIXME("need a way to prealloc space in the stream, so the mixer doesn't have to malloc");
+        if (!source_make_stream(ctx, queue_channels, queue_frequency, src->pitch, &stream)) {
+            failed = AL_TRUE;
         }
+        FIXME("need a way to prealloc space in the stream, so the mixer doesn't have to malloc");
     }
 
     if (failed) {
@@ -4934,7 +4738,7 @@ static void _alGetBufferiv(const ALuint name, const ALenum param, ALint *values)
 
     switch (param) {
         case AL_FREQUENCY: *values = (ALint) buffer->frequency; break;
-        case AL_SIZE: *values = (ALint) buffer->len; break;
+        case AL_SIZE: *values = (ALint) (buffer->len / sizeof (float) * (buffer->bits / 8)); break;  /* Butterscotch: the size as given, not as stored in float32 */
         case AL_BITS: *values = (ALint) buffer->bits; break;
         case AL_CHANNELS: *values = (ALint) buffer->channels; break;
         default: set_al_error(ctx, AL_INVALID_ENUM); break;
