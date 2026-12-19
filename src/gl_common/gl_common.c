@@ -283,6 +283,8 @@ void GLCommon_setGuiProjection(Renderer *renderer, bool renderingToUserSurface, 
 
 // ===[ Letterbox blit ]===
 
+bool glCommonIntegerScale = false;
+
 void GLCommon_computeLetterbox(int32_t gameW, int32_t gameH, int32_t windowW, int32_t windowH, int32_t* outStartX, int32_t* outStartY, int32_t* outEndX, int32_t* outEndY) {
     int32_t effW, effH;
     if ((gameW * windowH) / gameH < windowW) {
@@ -291,6 +293,11 @@ void GLCommon_computeLetterbox(int32_t gameW, int32_t gameH, int32_t windowW, in
     } else {
         effW = windowW;
         effH = (gameH * windowW) / gameW;
+    }
+    if (glCommonIntegerScale && effW >= gameW && effH >= gameH) {
+        int32_t scale = effW / gameW < effH / gameH ? effW / gameW : effH / gameH;
+        effW = gameW * scale;
+        effH = gameH * scale;
     }
     int32_t startX = (windowW - effW) / 2;
     int32_t startY = (windowH - effH) / 2;

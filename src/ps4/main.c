@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "log.h"
+#include "ps4_menu.h"
 
 // The player's own game files and our saves live here, copied over FTP (see NOTES.md).
 #define ROOT "/data/butterscotch"
@@ -67,27 +68,16 @@ int main(void) {
     return ret;
 }
 
-int ps4PickGame(const char* const labels[], const bool present[], int count);
-
 static int runGame(void) {
-    // Each game has its own folder of the player's files and its own save folder.
-    static const char* const games[] = {"deltarune", "undertale"};
-    static const char* const labels[] = {"DELTARUNE", "UNDERTALE"};
-    // A game that quits (its own quit, or Game select in the touchpad menu) comes back here.
+    // A game that quits (its own quit, or Game select in the touchpad menu) comes back to the game select.
     for (;;) {
-        bool present[2];
-        for (int i = 0; i < 2; i++) {
-            char path[128];
-            snprintf(path, sizeof(path), ROOT "/%s/data.win", games[i]);
-            present[i] = access(path, F_OK) == 0;
-        }
-        int picked = ps4PickGame(labels, present, 2);
-        if (picked < 0) {
-            logError("PS4: no game to run: put DELTARUNE or UNDERTALE's files in " ROOT "/deltarune or /undertale\n");
+        char game[64];
+        if (!ps4PickGame(game, sizeof(game))) {
+            logError("PS4: could not start the screen\n");
             return 1;
         }
-        const char* game = games[picked];
-        static char dataWinPath[128], saveFolder[128];
+        // Each game has its own folder of the player's files and its own save folder.
+        static char dataWinPath[160], saveFolder[160];
         snprintf(dataWinPath, sizeof(dataWinPath), ROOT "/%s/data.win", game);
         snprintf(saveFolder, sizeof(saveFolder), ROOT "/saves/%s", game);
         mkdir(ROOT "/saves", 0777);

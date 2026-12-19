@@ -41,6 +41,8 @@ void GLCommon_setGuiProjection(Renderer *renderer, bool renderingToUserSurface, 
 
 // Computes the letterboxed destination rect for a gameW x gameH frame inside a windowW x windowH window.
 // All four outputs are pixel coordinates with (0,0) at the bottom-left of the window (OpenGL convention).
+// When set, the game is scaled by a whole number (even pixels, smaller picture). The PS4 settings menu sets it.
+extern bool glCommonIntegerScale;
 void GLCommon_computeLetterbox(int32_t gameW, int32_t gameH, int32_t windowW, int32_t windowH, int32_t* outStartX, int32_t* outStartY, int32_t* outEndX, int32_t* outEndY);
 
 // Blits the given FBO (typically the application_surface) into hostFbo with letterboxing (hostFbo 0 == the window).

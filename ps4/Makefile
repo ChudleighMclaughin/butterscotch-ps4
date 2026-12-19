@@ -2,7 +2,7 @@
 #   cmake -B build-ps4 -DPLATFORM=ps4 -DCMAKE_BUILD_TYPE=Release && cmake --build build-ps4 && make -C ps4
 # The .pkg holds only our code; the player copies their own game files to /data/butterscotch (see NOTES.md).
 TITLE      := Butterscotch
-VERSION := 1.16
+VERSION := 1.17
 TITLE_ID   := BTSC00001
 CONTENT_ID := IV0000-BTSC00001_00-BUTTERSCOTCH0000
 ELF        ?= ../build-ps4/butterscotch

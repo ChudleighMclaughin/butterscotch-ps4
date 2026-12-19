@@ -84,6 +84,14 @@ DELTARUNE opens on the PS4 (CUH-2115B, 12.52, GoldHEN) with `Butterscotch-1.04.p
   again (a game quitting by itself does the same). Circle or the touchpad resumes. Sound pauses by pausing the SDL
   device, so sounds the game paused stay paused. `platformExit` is now empty: SDL audio stays up for the next game.
   Tested on the PS4: Resume works, and 5 switches (DELTARUNE twice into Chapter 1, UNDERTALE) ran with no crash, 30 fps.
+- **Menus restyled (1.17), `src/ps4/menu.c`.** The game select lists every folder in `/data/butterscotch` that has a
+  `data.win` (sorted, scrolling), under the pie logo (the .pkg's own `/app0/sce_sys/icon0.png`). With none it shows
+  how to copy games over FTP. The touchpad menu opens at the end of a frame: it copies the finished frame to a texture
+  and draws it dimmed behind a see-through panel, then puts the frame back. Text is still scissored clears (works
+  without the shader compiler, and the game select then says it is missing); boxes and pictures use one small shader.
+  Settings, kept in `/data/butterscotch/settings.txt`: **Confirm button** (Cross or Circle, swapped in the menus and
+  the game) and **Pixel perfect** (`glCommonIntegerScale` in gl_common.c: whole-number scaling, 2x = 1280x960 for a
+  640x480 game, instead of 2.25x with uneven pixels). Volume and the like are left to the TV and PS4.
 - **Clock (fixed in 1.09).** OpenOrbis' musl headers use Linux clock IDs, so `clock_gettime(CLOCK_MONOTONIC)` asked the
   FreeBSD kernel for clock 1, `CLOCK_VIRTUAL` (the app's CPU time, stopped while sleeping). The game ran several times
   slower than real time with heavy button lag while logging "30 fps". `nowNanos()` uses `sceKernelGetProcessTime()` on

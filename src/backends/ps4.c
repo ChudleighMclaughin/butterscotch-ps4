@@ -15,6 +15,7 @@
 #include "gettime.h"
 #include "runner.h"
 #include "runner_keyboard.h"
+#include "ps4_menu.h"
 
 #define SCREEN_W 1920
 #define SCREEN_H 1080
@@ -208,10 +209,16 @@ void platformGetMousePos(double* xPos, double* yPos) {
 // work plus the wait for a free display buffer, swap = time blocked presenting, idle = time left over for sleeping.
 // (Not EXT_disjoint_timer_query: on Piglet it spans the display wait too and read 33.3 ms every frame.)
 static uint64_t sleptNanos;
+// Set by the touchpad; the menu opens here at the end of the frame, once the game's picture is finished.
+static bool pauseRequested;
 
 void platformSwapBuffers(void) {
     static uint64_t windowStart, lastSwapEnd, slowestFrame, swapNanos, finishNanos, lowestFreeMemory = UINT64_MAX;
     static int32_t frames;
+    if (pauseRequested) {
+        pauseRequested = false;
+        if (ps4PauseMenu()) g_runner->shouldExit = true; // loop() frees the game and main shows the game select
+    }
     ps4GlStatsInstall();
     // Waiting for the GPU keeps at most one frame queued, so a button press shows on the next frame.
     uint64_t finishStart = nowNanos();
@@ -264,27 +271,34 @@ static const struct { int32_t key; uint32_t buttons; } padKeys[] = {
     {VK_RIGHT, ORBIS_PAD_BUTTON_RIGHT},
 };
 
-static void openPauseMenu(void);
-
-bool platformHandleEvents(void) {
-    static bool keyHeld[sizeof(padKeys) / sizeof(padKeys[0])];
-    static bool touchpadHeld;
+uint32_t ps4ReadPad(void) {
     OrbisPadData data;
-    if (pad < 0 || scePadReadState(pad, &data) != 0) return false;
-
-    bool touchpad = (data.buttons & ORBIS_PAD_BUTTON_TOUCH_PAD) != 0;
-    if (touchpad && !touchpadHeld) {
-        openPauseMenu();
-        if (scePadReadState(pad, &data) != 0) return false; // the menu took a while: read the pad fresh
-        touchpad = (data.buttons & ORBIS_PAD_BUTTON_TOUCH_PAD) != 0;
-    }
-    touchpadHeld = touchpad;
-
+    if (pad < 0 || scePadReadState(pad, &data) != 0) return 0;
     uint32_t buttons = data.buttons;
     if (data.leftStick.x < 64) buttons |= ORBIS_PAD_BUTTON_LEFT;
     if (data.leftStick.x > 192) buttons |= ORBIS_PAD_BUTTON_RIGHT;
     if (data.leftStick.y < 64) buttons |= ORBIS_PAD_BUTTON_UP;
     if (data.leftStick.y > 192) buttons |= ORBIS_PAD_BUTTON_DOWN;
+    return buttons;
+}
+
+void ps4Present(void) {
+    eglSwapBuffers(display, surface);
+}
+
+
+bool platformHandleEvents(void) {
+    static bool keyHeld[sizeof(padKeys) / sizeof(padKeys[0])];
+    static bool touchpadHeld;
+    uint32_t buttons = ps4ReadPad();
+
+    bool touchpad = (buttons & ORBIS_PAD_BUTTON_TOUCH_PAD) != 0;
+    if (touchpad && !touchpadHeld) pauseRequested = true;
+    touchpadHeld = touchpad;
+
+    const uint32_t crossCircle = ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE;
+    if (ps4Settings.swapConfirm && (buttons & crossCircle) != 0 && (buttons & crossCircle) != crossCircle)
+        buttons ^= crossCircle; // exactly one of them held: swap it
 
     for (size_t i = 0; i < sizeof(padKeys) / sizeof(padKeys[0]); i++) {
         bool held = (buttons & padKeys[i].buttons) != 0;
@@ -294,125 +308,6 @@ bool platformHandleEvents(void) {
         keyHeld[i] = held;
     }
     return false;
-}
-
-// ===[ Menus: game select before the runner starts, and the touchpad pause menu ]===
-// shortcut: blocky 5x7 letters drawn as scissored clears, no textures or shaders; replace when the menu gets styled.
-static const char fontLetters[] = "ACDEGLMNRSTU";
-static const uint8_t font[][7] = {
-    {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}, // A
-    {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}, // C
-    {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E}, // D
-    {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}, // E
-    {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F}, // G
-    {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}, // L
-    {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}, // M
-    {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}, // N
-    {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}, // R
-    {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}, // S
-    {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}, // T
-    {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}, // U
-};
-
-static void drawRect(int x, int y, int w, int h, float r, float g, float b) {
-    glScissor(x, SCREEN_H - y - h, w, h); // GL counts y from the bottom
-    glClearColor(r, g, b, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-}
-
-static void drawText(const char* text, int centerY, int scale, float r, float g, float b) {
-    int x = (SCREEN_W - (int) strlen(text) * 6 * scale) / 2;
-    for (; *text; text++, x += 6 * scale) {
-        const char* letter = strchr(fontLetters, *text);
-        if (!letter) continue;
-        for (int row = 0; row < 7; row++)
-            for (int col = 0; col < 5; col++)
-                if (font[letter - fontLetters][row] & (0x10 >> col))
-                    drawRect(x + col * scale, centerY - 7 * scale / 2 + row * scale, scale, scale, r, g, b);
-    }
-}
-
-// Returns the chosen item, or -1 when cancelButtons close the menu (or nothing can be chosen). Cross and cancel act
-// on release, so the game never sees them still held as a new press.
-static int runMenu(const char* const labels[], const bool enabled[], int count, uint32_t cancelButtons) {
-    int selected = 0;
-    while (selected < count && !enabled[selected]) selected++;
-    if (selected == count) return -1;
-
-    uint32_t lastButtons = UINT32_MAX; // ignore whatever is held when the menu opens
-    uint32_t armed = 0;
-    for (;;) {
-        OrbisPadData data;
-        uint32_t buttons = 0;
-        if (pad >= 0 && scePadReadState(pad, &data) == 0) {
-            buttons = data.buttons;
-            if (data.leftStick.y < 64) buttons |= ORBIS_PAD_BUTTON_UP;
-            if (data.leftStick.y > 192) buttons |= ORBIS_PAD_BUTTON_DOWN;
-        }
-        uint32_t pressed = buttons & ~lastButtons;
-        lastButtons = buttons;
-        int step = (pressed & ORBIS_PAD_BUTTON_DOWN) ? 1 : (pressed & ORBIS_PAD_BUTTON_UP) ? count - 1 : 0;
-        for (int i = (selected + step) % count; step && i != selected; i = (i + step) % count)
-            if (enabled[i]) { selected = i; break; }
-        armed |= pressed & (ORBIS_PAD_BUTTON_CROSS | cancelButtons);
-        uint32_t released = armed & ~buttons;
-        if (released & ORBIS_PAD_BUTTON_CROSS) return selected;
-        if (released) return -1;
-
-        glDisable(GL_SCISSOR_TEST);
-        glClearColor(0, 0, 0, 1);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glEnable(GL_SCISSOR_TEST);
-        for (int i = 0; i < count; i++) {
-            int y = SCREEN_H / 2 + (2 * i - count + 1) * 90;
-            if (!enabled[i]) drawText(labels[i], y, 10, 0.25f, 0.25f, 0.25f);
-            else if (i == selected) drawText(labels[i], y, 10, 1.0f, 1.0f, 0.0f);
-            else drawText(labels[i], y, 10, 1.0f, 1.0f, 1.0f);
-        }
-        glDisable(GL_SCISSOR_TEST);
-        eglSwapBuffers(display, surface);
-        sceKernelUsleep(16000);
-    }
-}
-
-int ps4PickGame(const char* const labels[], const bool present[], int count) {
-    if (!platformInit(SCREEN_W, SCREEN_H, "", false, true)) return -1;
-    return runMenu(labels, present, count, 0);
-}
-
-// Touchpad in game: the game and its sound stop until the menu closes. Circle or the touchpad resumes.
-static void openPauseMenu(void) {
-    // SDL device ids are small numbers; mojoAL opens one. Pausing the device leaves the game's own paused sounds alone.
-    bool paused[8] = {0};
-    for (SDL_AudioDeviceID id = 1; id < 8; id++)
-        if ((paused[id] = SDL_GetAudioDeviceStatus(id) == SDL_AUDIO_PLAYING)) SDL_PauseAudioDevice(id, 1);
-
-    // The renderer's GL state, put back before it draws the next frame.
-    GLint framebuffer, scissorBox[4];
-    GLfloat clearColor[4];
-    GLboolean colorMask[4], scissorTest = glIsEnabled(GL_SCISSOR_TEST);
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
-    glGetIntegerv(GL_SCISSOR_BOX, scissorBox);
-    glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
-    glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-
-    static const char* const labels[] = {"RESUME", "GAME SELECT"};
-    static const bool enabled[] = {true, true};
-    int choice = runMenu(labels, enabled, 2, ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_TOUCH_PAD);
-    if (choice == 1) {
-        logInfo("PS4: back to game select\n");
-        g_runner->shouldExit = true; // loop() frees the game and returns to main's game select
-    }
-
-    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint) framebuffer);
-    glScissor(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
-    glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
-    glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
-    if (scissorTest) glEnable(GL_SCISSOR_TEST);
-    for (SDL_AudioDeviceID id = 1; id < 8; id++)
-        if (paused[id]) SDL_PauseAudioDevice(id, 0);
 }
 
 void platformSleepUntil(uint64_t time) {
