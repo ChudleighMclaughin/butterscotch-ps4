@@ -223,14 +223,15 @@ Taken from Butterscotch's [compatibility list](https://github.com/ButterscotchRu
 issues, one per game), statuses "Perfect" or "Playable" on PC. None are tested on the PS4. The player still supplies
 every game's files; nothing goes in the .pkg.
 
-What blocks a game on the PS4 today: the game select only knows two folders, and the pad only sends Z / X / C / arrows.
+What blocks a game on the PS4 today: since 1.17 the game select lists any folder with a data.win, so only input is
+left: the pad only sends Z / X / C / arrows.
 Toby Fox-style games read exactly those keys; most others also need Enter, Space, Shift or GameMaker's gamepad
 functions (`gamepad_button_check`, already in the runner; `ps4.c` doesn't feed it yet).
 
 **Easiest: same controls as UNDERTALE**
 - **DELTARUNE Chapters 2-4.** Already in the DELTARUNE folder (Phase 5). Ch2 Playable; Ch3 and Ch4 Playable with
   shader use, so they test Piglet's GLSL. Ch5 is flagged "Native Dependency".
-- **UNDERTALE Yellow** (free fan game, full release). Playable. Needs only a third folder in the game select.
+- **UNDERTALE Yellow** (free fan game, full release). Playable. Needs no code: copy its folder in.
 
 **Commercial games (Steam), "Playable"**
 - **Pizza Tower.** The most popular; flagged "Native Dependency" (probably its FMOD audio, the one extension Butterscotch implements). Needs
@@ -241,8 +242,8 @@ functions (`gamepad_button_check`, already in the runner; `ps4.c` doesn't feed i
 **Not recommended:** fan games built on Nintendo or Sega characters (AM2R, Super Mario 64: Really Good Edition, Kirby
 and Sonic fan games); several have had takedowns. Games compiled with YYC (35 on the list) can never run on Butterscotch.
 
-To support them generally: scan every folder under `/data/butterscotch` with a `data.win` (the original picker design
-above), draw a full alphabet in the menu, and feed the DualShock 4 to the runner's gamepad slots like `glfw3.c` does.
+To support them generally: feed the DualShock 4 to the runner's gamepad slots like `glfw3.c` does (the folder scan and
+full menu alphabet are done in 1.17).
 
 ## Open problems
 
