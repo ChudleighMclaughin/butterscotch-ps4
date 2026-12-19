@@ -73,38 +73,40 @@ static int runGame(void) {
     // Each game has its own folder of the player's files and its own save folder.
     static const char* const games[] = {"deltarune", "undertale"};
     static const char* const labels[] = {"DELTARUNE", "UNDERTALE"};
-    bool present[2];
-    for (int i = 0; i < 2; i++) {
-        char path[128];
-        snprintf(path, sizeof(path), ROOT "/%s/data.win", games[i]);
-        present[i] = access(path, F_OK) == 0;
-    }
-    int picked = ps4PickGame(labels, present, 2);
-    if (picked < 0) {
-        logError("PS4: no game to run: put DELTARUNE or UNDERTALE's files in " ROOT "/deltarune or /undertale\n");
-        return 1;
-    }
-    const char* game = games[picked];
-    static char dataWinPath[128], saveFolder[128];
-    snprintf(dataWinPath, sizeof(dataWinPath), ROOT "/%s/data.win", game);
-    snprintf(saveFolder, sizeof(saveFolder), ROOT "/saves/%s", game);
-    mkdir(ROOT "/saves", 0777);
-    mkdir(saveFolder, 0777);
-    logInfo("PS4: running %s, saves in %s\n", dataWinPath, saveFolder);
+    // A game that quits (its own quit, or Game select in the touchpad menu) comes back here.
+    for (;;) {
+        bool present[2];
+        for (int i = 0; i < 2; i++) {
+            char path[128];
+            snprintf(path, sizeof(path), ROOT "/%s/data.win", games[i]);
+            present[i] = access(path, F_OK) == 0;
+        }
+        int picked = ps4PickGame(labels, present, 2);
+        if (picked < 0) {
+            logError("PS4: no game to run: put DELTARUNE or UNDERTALE's files in " ROOT "/deltarune or /undertale\n");
+            return 1;
+        }
+        const char* game = games[picked];
+        static char dataWinPath[128], saveFolder[128];
+        snprintf(dataWinPath, sizeof(dataWinPath), ROOT "/%s/data.win", game);
+        snprintf(saveFolder, sizeof(saveFolder), ROOT "/saves/%s", game);
+        mkdir(ROOT "/saves", 0777);
+        mkdir(saveFolder, 0777);
+        logInfo("PS4: running %s, saves in %s\n", dataWinPath, saveFolder);
 
-    CommandLineArgs args = {0};
-    args.exitAtFrame = -1;
-    args.speedMultiplier = 1.0;
-    args.osType = OS_WINDOWS;
-    args.loadType = DATAWINLOADTYPE_LOAD_IN_MEMORY_AHEAD_OF_TIME;
-    args.renderer = MODERN_GL;
-    args.glTextureFormat = GL_TEXTURE_FORMAT_RGBA;
-    args.glSurfaceFormat = GL_SURFACE_FORMAT_RGBA;
-    args.dataWinPath = dataWinPath;
-    args.saveFolder = saveFolder;
+        CommandLineArgs args = {0};
+        args.exitAtFrame = -1;
+        args.speedMultiplier = 1.0;
+        args.osType = OS_WINDOWS;
+        args.loadType = DATAWINLOADTYPE_LOAD_IN_MEMORY_AHEAD_OF_TIME;
+        args.renderer = MODERN_GL;
+        args.glTextureFormat = GL_TEXTURE_FORMAT_RGBA;
+        args.glSurfaceFormat = GL_SURFACE_FORMAT_RGBA;
+        args.dataWinPath = dataWinPath;
+        args.saveFolder = saveFolder;
 
-    int ret = loop(args, "/app0/eboot.bin");
-    logInfo("PS4: loop returned %d\n", ret);
-    freeCommandLineArgs(&args);
-    return ret;
+        int ret = loop(args, "/app0/eboot.bin");
+        logInfo("PS4: loop returned %d\n", ret);
+        freeCommandLineArgs(&args);
+    }
 }

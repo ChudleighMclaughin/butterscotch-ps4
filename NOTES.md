@@ -78,7 +78,11 @@ DELTARUNE opens on the PS4 (CUH-2115B, 12.52, GoldHEN) with `Butterscotch-1.04.p
 - **Game select menu (1.13).** `ps4PickGame` in `ps4.c` shows DELTARUNE / UNDERTALE before `loop()`; d-pad or stick
   moves, Cross starts (on release, so the game doesn't see Cross held). A game without a `data.win` is grey and skipped.
   Drawn as blocky letters with scissored clears, not Butterscotch's renderer (that only exists inside `loop()`);
-  restyle later. Returning to the menu when a game quits isn't done: `loop()`'s shutdown stops SDL audio.
+  restyle later.
+- **Touchpad pause menu (1.15).** Pressing the touchpad in a game blocks the game thread in `openPauseMenu` (`ps4.c`):
+  Resume, or Game select, which sets `runner->shouldExit`; `loop()` frees the game and `main.c` shows the game select
+  again (a game quitting by itself does the same). Circle or the touchpad resumes. Sound pauses by pausing the SDL
+  device, so sounds the game paused stay paused. `platformExit` is now empty: SDL audio stays up for the next game.
 - **Clock (fixed in 1.09).** OpenOrbis' musl headers use Linux clock IDs, so `clock_gettime(CLOCK_MONOTONIC)` asked the
   FreeBSD kernel for clock 1, `CLOCK_VIRTUAL` (the app's CPU time, stopped while sleeping). The game ran several times
   slower than real time with heavy button lag while logging "30 fps". `nowNanos()` uses `sceKernelGetProcessTime()` on
