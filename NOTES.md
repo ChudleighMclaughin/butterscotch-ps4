@@ -73,7 +73,7 @@ DELTARUNE opens on the PS4 (CUH-2115B, 12.52, GoldHEN) with `Butterscotch-1.04.p
   **Pitch (fixed in 1.14).** The vessel-creation music sounded warbly and off-key; everything at normal pitch was fine.
   mojoAL did AL_PITCH with an FFT pitch shifter that keeps the speed. GameMaker and OpenAL Soft change speed and pitch
   together, so `vendor/mojoal/mojoal.c` now feeds the source's resampler `frequency * pitch` and drops the shifter.
-  Check: `tests/mojoal-pitch/pitchtest.c`. Also, mojoAL's AL_SIZE reported float32 bytes, doubling Butterscotch's track
+  Confirmed on the PS4: the vessel music now matches the PC game. Check: `tests/mojoal-pitch/pitchtest.c`. Also, mojoAL's AL_SIZE reported float32 bytes, doubling Butterscotch's track
   position and sound length on mojoAL builds; it now reports the size as given.
 - **Game select menu (1.13).** `ps4PickGame` in `ps4.c` shows DELTARUNE / UNDERTALE before `loop()`; d-pad or stick
   moves, Cross starts (on release, so the game doesn't see Cross held). A game without a `data.win` is grey and skipped.
@@ -83,6 +83,7 @@ DELTARUNE opens on the PS4 (CUH-2115B, 12.52, GoldHEN) with `Butterscotch-1.04.p
   Resume, or Game select, which sets `runner->shouldExit`; `loop()` frees the game and `main.c` shows the game select
   again (a game quitting by itself does the same). Circle or the touchpad resumes. Sound pauses by pausing the SDL
   device, so sounds the game paused stay paused. `platformExit` is now empty: SDL audio stays up for the next game.
+  Tested on the PS4: Resume works, and 5 switches (DELTARUNE twice into Chapter 1, UNDERTALE) ran with no crash, 30 fps.
 - **Clock (fixed in 1.09).** OpenOrbis' musl headers use Linux clock IDs, so `clock_gettime(CLOCK_MONOTONIC)` asked the
   FreeBSD kernel for clock 1, `CLOCK_VIRTUAL` (the app's CPU time, stopped while sleeping). The game ran several times
   slower than real time with heavy button lag while logging "30 fps". `nowNanos()` uses `sceKernelGetProcessTime()` on
