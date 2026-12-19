@@ -92,6 +92,9 @@ DELTARUNE opens on the PS4 (CUH-2115B, 12.52, GoldHEN) with `Butterscotch-1.04.p
   Settings, kept in `/data/butterscotch/settings.txt`: **Confirm button** (Cross or Circle, swapped in the menus and
   the game) and **Pixel perfect** (`glCommonIntegerScale` in gl_common.c: whole-number scaling, 2x = 1280x960 for a
   640x480 game, instead of 2.25x with uneven pixels). Volume and the like are left to the TV and PS4.
+- **UNDERTALE Yellow: music but black screen (1.17).** Its application surface is 1920x1440 and Piglet called that
+  framebuffer incomplete with its 16-bit depth renderbuffer, so everything was drawn into nothing. 1.18 drops the
+  depth attachment when a surface is incomplete and logs Piglet's size limits.
 - **Clock (fixed in 1.09).** OpenOrbis' musl headers use Linux clock IDs, so `clock_gettime(CLOCK_MONOTONIC)` asked the
   FreeBSD kernel for clock 1, `CLOCK_VIRTUAL` (the app's CPU time, stopped while sleeping). The game ran several times
   slower than real time with heavy button lag while logging "30 fps". `nowNanos()` uses `sceKernelGetProcessTime()` on

@@ -90,6 +90,25 @@ static GLenum surfaceDepthFormat(const GLModernRenderer* modernGl) {
     return modernGl->isGLES && !modernGl->isGL3 ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
 }
 
+// The PS4's Piglet refuses some large depth surfaces (UNDERTALE Yellow's 1920x1440 one); 2D games draw fine without
+// depth, so drop it rather than leave the surface unusable. Expects the surface's framebuffer bound.
+static void dropDepthIfIncomplete(GLModernRenderer* modernGl, uint32_t surfaceIndex, int32_t width, int32_t height) {
+    GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (status == GL_FRAMEBUFFER_COMPLETE) return;
+    GLint maxRenderbuffer = 0, maxTexture = 0, maxViewport[2] = {0, 0};
+    glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &maxRenderbuffer);
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture);
+    glGetIntegerv(GL_MAX_VIEWPORT_DIMS, maxViewport);
+    logError("GL: Incomplete depth-capable surface %u (%dx%d, status 0x%x, error 0x%x, max renderbuffer %d, "
+             "max texture %d, max viewport %dx%d), trying without depth\n", surfaceIndex, width, height, status,
+             glGetError(), maxRenderbuffer, maxTexture, maxViewport[0], maxViewport[1]);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+    if (modernGl->surfaceDepth[surfaceIndex]) glDeleteRenderbuffers(1, &modernGl->surfaceDepth[surfaceIndex]);
+    modernGl->surfaceDepth[surfaceIndex] = 0;
+    status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (status != GL_FRAMEBUFFER_COMPLETE) logError("GL: Surface %u is incomplete even without depth (status 0x%x)\n", surfaceIndex, status);
+}
+
 // ===[ Shader Compilation ]===
 
 #ifdef PLATFORM_VITA
@@ -2625,8 +2644,7 @@ static int32_t glCreateSurface(Renderer* renderer, int32_t width, int32_t height
     glDisable(GL_SCISSOR_TEST);
     glClearDepthBuffer(renderer, 1.0f);
     if (scissorEnabled) glEnable(GL_SCISSOR_TEST);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        logError("GL: Incomplete depth-capable surface %u\n", surfaceIndex);
+    dropDepthIfIncomplete(modernGl, surfaceIndex, width, height);
 
     gl->surfaceWidth[surfaceIndex] = width;
     gl->surfaceHeight[surfaceIndex] = height;
@@ -2700,12 +2718,15 @@ static void glSurfaceResize(Renderer* renderer, int32_t surfaceID, int32_t width
     glBindFramebuffer(GL_FRAMEBUFFER, gl->surfaces[surfaceID]);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, gl->surfaceTexture[surfaceID], 0);
     GLModernRenderer* modernGl = (GLModernRenderer*)renderer;
-    glBindRenderbuffer(GL_RENDERBUFFER, modernGl->surfaceDepth[surfaceID]);
-    glRenderbufferStorage(GL_RENDERBUFFER, surfaceDepthFormat(modernGl), width, height);
-    GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
-    glDisable(GL_SCISSOR_TEST);
-    glClearDepthBuffer(renderer, 1.0f);
-    if (scissorEnabled) glEnable(GL_SCISSOR_TEST);
+    if (modernGl->surfaceDepth[surfaceID]) {
+        glBindRenderbuffer(GL_RENDERBUFFER, modernGl->surfaceDepth[surfaceID]);
+        glRenderbufferStorage(GL_RENDERBUFFER, surfaceDepthFormat(modernGl), width, height);
+        GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
+        glDisable(GL_SCISSOR_TEST);
+        glClearDepthBuffer(renderer, 1.0f);
+        if (scissorEnabled) glEnable(GL_SCISSOR_TEST);
+        dropDepthIfIncomplete(modernGl, (uint32_t) surfaceID, width, height);
+    }
 
     gl->surfaceWidth[surfaceID] = width;
     gl->surfaceHeight[surfaceID] = height;
