@@ -209,5 +209,32 @@ DELTARUNE opens on the PS4 (CUH-2115B, 12.52, GoldHEN) with `Butterscotch-1.04.p
 - Upstream already has Deltarune-specific commits (e.g. `6d72972` "one line fix for ch1 parallax").
 - Upstream has a `vita-sdl2` branch, which may help with an SDL2-based console port.
 
+## Candidate games (2026-12-18)
+
+Taken from Butterscotch's [compatibility list](https://github.com/ButterscotchRunner/CompatibilityList) (GitHub
+issues, one per game), statuses "Perfect" or "Playable" on PC. None are tested on the PS4. The player still supplies
+every game's files; nothing goes in the .pkg.
+
+What blocks a game on the PS4 today: the game select only knows two folders, and the pad only sends Z / X / C / arrows.
+Toby Fox-style games read exactly those keys; most others also need Enter, Space, Shift or GameMaker's gamepad
+functions (`gamepad_button_check`, already in the runner; `ps4.c` doesn't feed it yet).
+
+**Easiest: same controls as UNDERTALE**
+- **DELTARUNE Chapters 2-4.** Already in the DELTARUNE folder (Phase 5). Ch2 Playable; Ch3 and Ch4 Playable with
+  shader use, so they test Piglet's GLSL. Ch5 is flagged "Native Dependency".
+- **UNDERTALE Yellow** (free fan game, full release). Playable. Needs only a third folder in the game select.
+
+**Commercial games (Steam), "Playable"**
+- **Pizza Tower.** The most popular; flagged "Native Dependency" (probably its FMOD audio, the one extension Butterscotch implements). Needs
+  gamepad input.
+- Mable & The Wood, Beard Blade, Ultionus: A Tale of Petty Revenge, 10 Second Ninja X, Riddled Corpses,
+  Mini Thief, Paradox Soul, Press Any Button, Moonrise Fall, Shade Silver, Super Star Path.
+
+**Not recommended:** fan games built on Nintendo or Sega characters (AM2R, Super Mario 64: Really Good Edition, Kirby
+and Sonic fan games); several have had takedowns. Games compiled with YYC (35 on the list) can never run on Butterscotch.
+
+To support them generally: scan every folder under `/data/butterscotch` with a `data.win` (the original picker design
+above), draw a full alphabet in the menu, and feed the DualShock 4 to the runner's gamepad slots like `glfw3.c` does.
+
 ## Open problems
 

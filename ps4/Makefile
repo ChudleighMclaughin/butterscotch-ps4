@@ -2,14 +2,14 @@
 #   cmake -B build-ps4 -DPLATFORM=ps4 -DCMAKE_BUILD_TYPE=Release && cmake --build build-ps4 && make -C ps4
 # The .pkg holds only our code; the player copies their own game files to /data/butterscotch (see NOTES.md).
 TITLE      := Butterscotch
-VERSION := 1.15
+VERSION := 1.16
 TITLE_ID   := BTSC00001
 CONTENT_ID := IV0000-BTSC00001_00-BUTTERSCOTCH0000
 ELF        ?= ../build-ps4/butterscotch
 
 TOOLCHAIN  := $(OO_PS4_TOOLCHAIN)
 BIN        := $(TOOLCHAIN)/bin/linux
-# OpenOrbis' Piglet sample: its libc.prx / libSceFios2.prx / right.sprx / icon, and the fself rights Piglet needs.
+# OpenOrbis' Piglet sample: its libc.prx / libSceFios2.prx / right.sprx, and the fself rights Piglet needs.
 SAMPLE     := $(TOOLCHAIN)/samples/piglet
 PAID       := 0x3800000000000035
 AUTHINFO   := 000000000000000000000000001C004000FF000000000080000000000000000000000000000000000000008000400040000000000000008000000000000000080040FFFF000000F000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
@@ -31,8 +31,9 @@ sce_module/%.prx:
 sce_sys/about/right.sprx:
 	mkdir -p $(@D) && cp $(SAMPLE)/sce_sys/about/right.sprx $@
 
-sce_sys/icon0.png:
-	mkdir -p sce_sys && cp $(SAMPLE)/sce_sys/icon0.png $@
+# Butterscotch's pie logo (from src/android/frontend/app/src/main/ic_launcher-playstore.png), 512x512 RGB.
+sce_sys/icon0.png: icon0.png
+	mkdir -p sce_sys && cp $< $@
 
 sce_sys/param.sfo: Makefile
 	mkdir -p sce_sys
